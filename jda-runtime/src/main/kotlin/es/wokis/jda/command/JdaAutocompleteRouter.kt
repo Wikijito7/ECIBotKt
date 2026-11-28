@@ -18,7 +18,8 @@ import org.slf4j.LoggerFactory
  *
  * The command and focused option are resolved on the gateway callback and the handler runs off the
  * JDA event thread. An unknown command or option is logged and ignored, never acknowledged, so the
- * client simply sees no suggestions instead of a false reply.
+ * client simply sees no suggestions instead of a false reply. A failing handler is still acknowledged
+ * with an empty choice list: the client waits 3s for an ack, and silence would surface as a failure.
  *
  * The router owns [scope] and cancels it on [close].
  */
@@ -53,13 +54,29 @@ class JdaAutocompleteRouter(
             return
         }
         scope.launch {
+            val responder = responderFactory(event)
             try {
-                handler.handle(contextMapper.map(event), responderFactory(event))
+                handler.handle(contextMapper.map(event), responder)
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {
                 LOG.error("Autocomplete for '{}/{}' failed", commandName, optionName, error)
+                respondEmpty(responder, commandName, optionName)
             }
+        }
+    }
+
+    private suspend fun respondEmpty(
+        responder: AutocompleteResponder,
+        commandName: String,
+        optionName: String,
+    ) {
+        try {
+            responder.respond(emptyList())
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Exception) {
+            LOG.warn("Could not acknowledge autocomplete for '{}/{}'", commandName, optionName, error)
         }
     }
 

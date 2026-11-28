@@ -24,6 +24,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * Embed conflation, failure classification and content-connect contract of
@@ -32,7 +33,8 @@ import kotlin.test.assertNull
  * These cases pin the Kord-parity behavior behind the stress fixes: a burst of embed updates
  * collapses into one trailing edit that renders the live engine snapshot, chat announcements stay
  * per-event and independent from embed backpressure, only permanent edit failures drop the tracked
- * message, and a content command's connect is non-fatal and cancels a pending leave.
+ * message, and a content command loads before it joins — non-fatally and with a latest-wins join —
+ * while a load failure or timeout never joins at all.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlayerMessageCoordinatorResilienceTest {
@@ -360,16 +362,16 @@ class PlayerMessageCoordinatorResilienceTest {
         }
 
     @Test
-    fun `Given a scheduled leave When a content command connects Then cancel the leave and record the channel`() =
+    fun `Given a scheduled leave When a content command loads and connects Then cancel the leave and record the channel`() =
         resilienceTest { fixture ->
             fixture.snapshotValue = PlayerSnapshot()
             fixture.recordCommand()
             fixture.emit(PlayerEvent.TrackEnded(queueEmpty = true))
             runCurrent()
 
-            fixture.coordinator.connectVoice(fixture.target)
-            advanceTimeBy(10_001L)
-            runCurrent()
+            fixture.coordinator.loadAndConnect(fixture.target) {}
+            fixture.playback.value = PlayerPlaybackState(revision = 1, activeTrack = true)
+            advanceUntilIdle()
 
             assertEquals(0, fixture.leaveCalls, "a content connect must cancel the pending leave")
             assertEquals(listOf(fixture.target), fixture.eventsPort.connected)
@@ -381,7 +383,9 @@ class PlayerMessageCoordinatorResilienceTest {
             fixture.snapshotValue = PlayerSnapshot(current = track(), hasActiveTrack = true)
             fixture.recordCommand(channelName = "Stale name")
 
-            fixture.coordinator.connectVoice(fixture.target)
+            fixture.coordinator.loadAndConnect(fixture.target) {}
+            fixture.playback.value = PlayerPlaybackState(revision = 1, activeTrack = true)
+            advanceUntilIdle()
             fixture.emit(PlayerEvent.TrackStarted(track()))
             advanceUntilIdle()
 
@@ -395,7 +399,8 @@ class PlayerMessageCoordinatorResilienceTest {
             fixture.recordCommand()
             fixture.eventsPort.connectResult = false
 
-            fixture.coordinator.connectVoice(fixture.target)
+            fixture.coordinator.loadAndConnect(fixture.target) {}
+            fixture.playback.value = PlayerPlaybackState(revision = 1, activeTrack = true)
             advanceUntilIdle()
 
             assertEquals(listOf(english(PlayerMessageKeys.PLAYER_VOICE_SESSION_REFUSED)), fixture.sentTexts)
@@ -407,10 +412,79 @@ class PlayerMessageCoordinatorResilienceTest {
             fixture.recordCommand()
             fixture.eventsPort.connectFailure = IllegalStateException("gateway boom")
 
-            fixture.coordinator.connectVoice(fixture.target)
+            fixture.coordinator.loadAndConnect(fixture.target) {}
+            fixture.playback.value = PlayerPlaybackState(revision = 1, activeTrack = true)
             advanceUntilIdle()
 
             assertEquals(listOf(english(PlayerMessageKeys.PLAYER_VOICE_CONNECTION_FAILED)), fixture.sentTexts)
+        }
+
+    @Test
+    fun `Given a load that throws When a content command runs Then never join voice or announce a second message`() =
+        resilienceTest { fixture ->
+            fixture.recordCommand()
+
+            fixture.coordinator.loadAndConnect(fixture.target) { throw IllegalStateException("provider boom") }
+            advanceUntilIdle()
+
+            assertTrue(fixture.eventsPort.connected.isEmpty(), "a failed load must never join voice")
+            assertTrue(fixture.sentTexts.isEmpty(), "the load failure must not add a second message")
+        }
+
+    @Test
+    fun `Given a content load that never becomes active When the timeout elapses Then announce the load timeout`() =
+        resilienceTest { fixture ->
+            fixture.recordCommand()
+
+            fixture.coordinator.loadAndConnect(fixture.target) {}
+            advanceTimeBy(LOAD_START_TIMEOUT_MILLIS - 1)
+            runCurrent()
+
+            assertTrue(fixture.sentTexts.isEmpty(), "the join must wait the full timeout")
+            assertTrue(fixture.eventsPort.connected.isEmpty())
+
+            advanceTimeBy(1L)
+            runCurrent()
+
+            assertEquals(listOf(english(PlayerMessageKeys.PLAYER_LOAD_TIMEOUT)), fixture.sentTexts)
+            assertTrue(fixture.eventsPort.connected.isEmpty(), "a timed-out load must never join voice")
+        }
+
+    @Test
+    fun `Given a join waiting for an earlier load When a newer voice intent arrives Then only the newest connects`() =
+        resilienceTest { fixture ->
+            fixture.recordCommand()
+            val newer = PlayerVoiceTarget(
+                channelId = ChannelId(NEWER_VOICE_CHANNEL_ID.toULong()),
+                channelName = "Other",
+            )
+
+            // The first intent's join parks on a load that has not started a track yet.
+            fixture.coordinator.loadAndConnect(fixture.target) {}
+            runCurrent()
+            fixture.coordinator.loadAndConnect(newer) {}
+            runCurrent()
+
+            fixture.playback.value = PlayerPlaybackState(revision = 1, activeTrack = true)
+            advanceUntilIdle()
+
+            assertEquals(listOf(newer), fixture.eventsPort.connected, "the superseded join must never connect")
+            assertTrue(fixture.sentTexts.isEmpty(), "a superseded join must not announce a timeout")
+        }
+
+    @Test
+    fun `Given a join waiting for its load When the coordinator closes Then the join is cancelled`() =
+        resilienceTest { fixture ->
+            fixture.recordCommand()
+            fixture.coordinator.loadAndConnect(fixture.target) {}
+            runCurrent()
+
+            fixture.close()
+            fixture.playback.value = PlayerPlaybackState(revision = 1, activeTrack = true)
+            advanceUntilIdle()
+
+            assertTrue(fixture.eventsPort.connected.isEmpty(), "a closed coordinator must never join voice")
+            assertTrue(fixture.sentTexts.isEmpty())
         }
 
     private fun resilienceTest(block: suspend TestScope.(PlayerMessageCoordinatorFixture) -> Unit) = runTest {
@@ -452,9 +526,13 @@ class PlayerMessageCoordinatorResilienceTest {
     private companion object {
         private const val PLAYER_CHANNEL_ID = 77L
         private const val VOICE_CHANNEL_ID = 99L
+        private const val NEWER_VOICE_CHANNEL_ID = 100L
 
         /** Mirrors the coordinator's private restart delay; the loop must wait exactly this long. */
         private const val EMBED_COLLECTOR_RESTART_DELAY_MILLIS = 1_000L
+
+        /** Mirrors the coordinator's private load-start wait; the join must time out exactly here. */
+        private const val LOAD_START_TIMEOUT_MILLIS = 30_000L
 
         private val expected = GuildLocalizationService(
             getGuildLocaleUseCase = GetGuildLocaleUseCase(EmptyLocaleRepository()),

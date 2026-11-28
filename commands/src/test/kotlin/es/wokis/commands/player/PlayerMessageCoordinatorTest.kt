@@ -488,6 +488,21 @@ class PlayerMessageCoordinatorTest {
         }
 
     @Test
+    fun `Given a multi-token input When playback is requested Then load each token in order with monochrome links rewritten`() =
+        coordinatorTest { fixture ->
+            val expectedTracks = listOf("a", "https://tidal.com/track/1")
+            coEvery { fixture.engine.loadAndPlayMultiple(expectedTracks) } coAnswers {
+                fixture.playback.value = PlayerPlaybackState(revision = 1, activeTrack = true)
+            }
+            fixture.recordCommand()
+
+            fixture.startPlayback("a https://monochrome.example/track/1")
+            advanceUntilIdle()
+
+            coVerify(exactly = 1) { fixture.engine.loadAndPlayMultiple(expectedTracks) }
+        }
+
+    @Test
     fun `Given a load that never starts When playback is requested Then announce the timeout`() = coordinatorTest { fixture ->
         fixture.recordCommand()
 
@@ -501,7 +516,7 @@ class PlayerMessageCoordinatorTest {
     @Test
     fun `Given a rejected load When playback is requested Then leave the event message and never time out`() =
         coordinatorTest { fixture ->
-            coEvery { fixture.engine.loadAndPlay("bad") } coAnswers {
+            coEvery { fixture.engine.loadAndPlayMultiple(listOf("bad")) } coAnswers {
                 fixture.playback.value = PlayerPlaybackState(revision = 1, loadFailed = true)
                 fixture.eventFlow.tryEmit(PlayerEvent.LoadFailed("provider raw text"))
             }
@@ -522,7 +537,7 @@ class PlayerMessageCoordinatorTest {
     @Test
     fun `Given a started track whose voice session is refused When connecting Then announce the refusal`() =
         coordinatorTest { fixture ->
-            coEvery { fixture.engine.loadAndPlay("track") } coAnswers {
+            coEvery { fixture.engine.loadAndPlayMultiple(listOf("track")) } coAnswers {
                 fixture.playback.value = PlayerPlaybackState(revision = 1, activeTrack = true)
             }
             fixture.eventsPort.connectResult = false
@@ -541,7 +556,7 @@ class PlayerMessageCoordinatorTest {
     @Test
     fun `Given a started track whose connection throws When connecting Then announce the safe failure`() =
         coordinatorTest { fixture ->
-            coEvery { fixture.engine.loadAndPlay("track") } coAnswers {
+            coEvery { fixture.engine.loadAndPlayMultiple(listOf("track")) } coAnswers {
                 fixture.playback.value = PlayerPlaybackState(revision = 1, activeTrack = true)
             }
             fixture.eventsPort.connectFailure = IllegalStateException("gateway boom")

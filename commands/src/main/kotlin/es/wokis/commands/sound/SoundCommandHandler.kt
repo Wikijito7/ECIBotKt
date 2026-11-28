@@ -5,23 +5,28 @@ import es.wokis.commands.neutral.CommandHandler
 import es.wokis.commands.neutral.CommandResponder
 import es.wokis.commands.player.AudioContentActionsPort
 import es.wokis.commands.player.PlayerCommandDefinitions
+import es.wokis.commands.player.message
 import es.wokis.commands.player.requireVoiceActor
 import es.wokis.commands.player.respondLocalized
 import es.wokis.commands.player.respondLocalizedFormat
 import es.wokis.localization.GuildLocalizationService
 import es.wokis.localization.PlayerMessageKeys
+import es.wokis.player.PlayerMessagePort
+import kotlinx.coroutines.CancellationException
+import org.slf4j.LoggerFactory
 
 /**
  * Neutral `/sound`, mirroring Kord's play-by-name flow.
  *
- * Intentional deviation from Kord's two-reply miss (searching_song, then no_matches): a single-reply adapter answers no_matches alone.
- * The reply is `searching_song` once the name resolves to a playable sound; a missing or blank name
- * answers the matching localized error instead.
+ * Kord answers `searching_song` and then `no_matches` when the name is unknown; the interaction
+ * carries the searching reply and the miss arrives as a second chat message. A missing or blank
+ * name answers the matching localized error instead.
  */
 class SoundCommandHandler(
     private val actions: AudioContentActionsPort,
     private val soundsCatalog: SoundsCatalogPort,
     private val localizationService: GuildLocalizationService,
+    private val messagePort: PlayerMessagePort,
 ) : CommandHandler {
 
     override val name: String = PlayerCommandDefinitions.SOUND_COMMAND_NAME
@@ -40,17 +45,29 @@ class SoundCommandHandler(
         }
 
         val actor = responder.requireVoiceActor(context, actions, localizationService) ?: return
+        responder.respondLocalized(localizationService, PlayerMessageKeys.SEARCHING_SONG, context)
         if (!soundsCatalog.soundExists(soundName)) {
-            responder.respondLocalizedFormat(
-                localizationService,
-                PlayerMessageKeys.NO_MATCHES,
-                context,
-                soundName,
-            )
+            announceNoMatches(context, soundName)
             return
         }
 
-        responder.respondLocalized(localizationService, PlayerMessageKeys.SEARCHING_SONG, context)
         actions.playSound(actor, soundName)
+    }
+
+    private suspend fun announceNoMatches(context: CommandContext, soundName: String) {
+        try {
+            messagePort.send(
+                channelId = context.channelId,
+                content = localizationService.message(PlayerMessageKeys.NO_MATCHES, context, soundName),
+            )
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Exception) {
+            LOG.warn("Could not announce the missing sound", error)
+        }
+    }
+
+    private companion object {
+        private val LOG = LoggerFactory.getLogger(SoundCommandHandler::class.java)
     }
 }

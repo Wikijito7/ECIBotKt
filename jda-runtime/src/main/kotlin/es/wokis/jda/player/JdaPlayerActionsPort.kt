@@ -61,36 +61,36 @@ internal class JdaPlayerActionsPort(
     override suspend fun loadNext(actor: PlayerActor, input: String) {
         val guild = guildFor(actor) ?: return
         recordCommand(actor, guild)
-        connectVoice(actor, guild)
-        runtime.engineFor(guild).loadAndPlay(url = input, addToFront = true)
+        loadAndConnect(actor, guild) { engine -> engine.loadAndPlay(url = input, addToFront = true) }
     }
 
     override suspend fun playSound(actor: PlayerActor, soundName: String) {
         val guild = guildFor(actor) ?: return
         recordCommand(actor, guild)
-        connectVoice(actor, guild)
-        runtime.engineFor(guild).loadAndPlayMultipleWithCustomName(
-            tracks = listOf(JdaSoundFiles.pathFor(soundName)),
-            customName = soundName,
-        )
+        loadAndConnect(actor, guild) { engine ->
+            engine.loadAndPlayMultipleWithCustomName(
+                tracks = listOf(JdaSoundFiles.pathFor(soundName)),
+                customName = soundName,
+            )
+        }
     }
 
     override suspend fun loadTts(actor: PlayerActor, text: String) {
         val guild = guildFor(actor) ?: return
         recordCommand(actor, guild)
-        connectVoice(actor, guild)
-        runtime.engineFor(guild).loadAndPlayTts(kokoroTtsUri(text))
+        loadAndConnect(actor, guild) { engine -> engine.loadAndPlayTts(kokoroTtsUri(text)) }
     }
 
     override suspend fun playRadio(actor: PlayerActor, radioName: String, streamUrl: String, faviconUrl: String) {
         val guild = guildFor(actor) ?: return
         recordCommand(actor, guild)
-        connectVoice(actor, guild)
-        runtime.engineFor(guild).playRadio(
-            radioName = radioName,
-            radioUrl = streamUrl,
-            customFavicon = faviconUrl,
-        )
+        loadAndConnect(actor, guild) { engine ->
+            engine.playRadio(
+                radioName = radioName,
+                radioUrl = streamUrl,
+                customFavicon = faviconUrl,
+            )
+        }
     }
 
     override suspend fun disconnect(actor: PlayerActor) {
@@ -132,20 +132,29 @@ internal class JdaPlayerActionsPort(
     }
 
     /**
-     * Kord parity for content commands: join the caller's channel before the load starts.
+     * Kord parity for content commands: load first, then join the caller's channel once it is live.
      *
-     * The coordinator owns the connect, so a refusal or failure is announced as the same non-fatal
-     * warning `/play` emits and the load still runs. The adapter reuses an existing session for the
-     * same channel, so repeated loads are idempotent.
+     * Joining before the load installs the pipeline while the engine is still terminated, so the
+     * send handler latches exhaustion and the loaded track is never audible. The coordinator owns
+     * the `/play`-style wait and its non-fatal failure messages. A caller outside voice still loads,
+     * as it did when the connect came first.
      */
-    private suspend fun connectVoice(actor: PlayerActor, guild: Guild) {
-        val channel = guild.callerVoiceChannel(actor) ?: return
-        runtime.messagesFor(guild).connectVoice(
-            PlayerVoiceTarget(
-                channelId = ChannelId(channel.idLong.toULong()),
-                channelName = channel.name,
-            ),
+    private suspend fun loadAndConnect(
+        actor: PlayerActor,
+        guild: Guild,
+        load: suspend (PlayerEngine) -> Unit,
+    ) {
+        val engine = runtime.engineFor(guild)
+        val channel = guild.callerVoiceChannel(actor)
+        if (channel == null) {
+            load(engine)
+            return
+        }
+        val target = PlayerVoiceTarget(
+            channelId = ChannelId(channel.idLong.toULong()),
+            channelName = channel.name,
         )
+        runtime.messagesFor(guild).loadAndConnect(target) { load(engine) }
     }
 
     private suspend fun <T> withEngine(actor: PlayerActor, action: suspend (PlayerEngine) -> T): T? =

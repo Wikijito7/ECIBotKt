@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import org.slf4j.LoggerFactory
+import java.net.URI
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.min
@@ -39,6 +40,21 @@ private val LOG = LoggerFactory.getLogger("es.wokis.player.engine.LavaPlayerEngi
 private const val FIRST_BACKOFF_MILLIS = 250L
 private const val MAX_BACKOFF_MILLIS = 2_000L
 private const val MAX_RETRIES = 5
+private const val SCHEME_SEPARATOR = "://"
+private const val MAX_LOGGED_HOST_LENGTH = 80
+
+/**
+ * Describes a load input without reproducing it: queries and fragments can carry tokens (the TTS
+ * text itself travels in a query), so only the scheme, host, path size and total length are logged.
+ */
+internal fun sanitizedLoadInput(input: String): String {
+    if (input.indexOf(SCHEME_SEPARATOR) <= 0) return "text,length=${input.length}"
+    val uri = runCatching { URI(input) }.getOrNull() ?: return "url,length=${input.length}"
+    val scheme = uri.scheme?.lowercase() ?: "unknown"
+    val host = uri.host?.take(MAX_LOGGED_HOST_LENGTH) ?: "none"
+    return "url,scheme=$scheme,host=$host,pathLength=${uri.rawPath?.length ?: 0}," +
+        "hasQuery=${uri.rawQuery != null},length=${input.length}"
+}
 
 /**
  * Lavaplayer implementation of the shared per-guild player engine.
@@ -300,7 +316,11 @@ internal class LavaPlayerEngine internal constructor(
             request.acknowledgement?.complete(Unit)
             throw cancellation
         } catch (error: Throwable) {
-            LOG.warn("The synchronous player load failed", error)
+            LOG.warn(
+                "The synchronous player load failed (input: {}, error: {})",
+                sanitizedLoadInput(request.input),
+                error.javaClass.simpleName,
+            )
             if (!closed.get() && request.epoch == loadEpoch.get()) {
                 mailbox.trySend(EngineCommand.SyncLoadFailed(request, error))
             } else {

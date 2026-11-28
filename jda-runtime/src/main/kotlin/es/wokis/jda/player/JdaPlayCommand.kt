@@ -26,12 +26,12 @@ internal class JdaPlayCommand(
 
     override suspend fun handle(context: CommandContext, responder: CommandResponder) {
         responder.defer(ephemeral = false)
-        val input = context.stringOptions[OPTION_INPUT].orEmpty()
-        responder.respond(CommandResponse(content = controller.play(context, input), ephemeral = false))
+        val content = context.stringOptions[OPTION_CONTENT].orEmpty()
+        responder.respond(CommandResponse(content = controller.play(context, content), ephemeral = false))
     }
 
     companion object {
         const val COMMAND_NAME = PlayerCommandDefinitions.PLAY_COMMAND_NAME
-        const val OPTION_INPUT = PlayerCommandDefinitions.PLAY_OPTION_INPUT
+        const val OPTION_CONTENT = PlayerCommandDefinitions.PLAY_OPTION_CONTENT
     }
 }

@@ -57,7 +57,6 @@ internal class PlayerLocalizationFixture {
             PlayerMessageKeys.PLAY_COMMAND_DESCRIPTION,
             PlayerMessageKeys.PLAY_COMMAND_INPUT_DESCRIPTION,
             PlayerMessageKeys.PLAYER_COMMAND_DESCRIPTION,
-            PlayerMessageKeys.PLAYER_COMMAND_ACTION_DESCRIPTION,
             PlayerMessageKeys.SKIP_COMMAND_DESCRIPTION,
             PlayerMessageKeys.SHUFFLE_COMMAND_DESCRIPTION,
             PlayerMessageKeys.NEXT_COMMAND_DESCRIPTION,

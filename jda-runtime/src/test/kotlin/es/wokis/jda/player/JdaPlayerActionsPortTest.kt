@@ -62,10 +62,15 @@ class JdaPlayerActionsPortTest {
         every { runtime.messagesFor(guild) } returns coordinator
     }
 
-    /** The content commands announce first, then join the caller's channel, then load. */
+    /**
+     * The content commands announce first, then hand the load to the coordinator, which joins the
+     * caller's channel only after the load made a track active (load-then-connect).
+     */
     private fun givenContentCommandSeams() {
         justRun { coordinator.recordCommand(any(), any(), any(), any()) }
-        coEvery { coordinator.connectVoice(any()) } returns Unit
+        coEvery { coordinator.loadAndConnect(any(), any()) } coAnswers {
+            secondArg<suspend () -> Unit>().invoke()
+        }
     }
 
     private fun voiceTarget(): PlayerVoiceTarget = PlayerVoiceTarget(
@@ -212,13 +217,14 @@ class JdaPlayerActionsPortTest {
     }
 
     @Test
-    fun `Given a voice caller When next loads an input Then announce connect and load to front in order`() = runTest {
+    fun `Given a voice caller When next loads an input Then announce load and join in that order`() = runTest {
         givenGuildAndVoice()
         givenContentCommandSeams()
         coEvery { engine.loadAndPlay(any(), any()) } returns Unit
 
         port.loadNext(actor(GUILD_LOCALE), "https://example.invalid/track")
 
+        // Then: the load runs inside the coordinator seam, which joins only once the track is live.
         coVerifyOrder {
             coordinator.recordCommand(
                 ChannelId(CHANNEL_ID.toULong()),
@@ -226,9 +232,10 @@ class JdaPlayerActionsPortTest {
                 GUILD_LOCALE,
                 "General",
             )
-            coordinator.connectVoice(voiceTarget())
+            coordinator.loadAndConnect(voiceTarget(), any())
             engine.loadAndPlay("https://example.invalid/track", true)
         }
+        coVerify(exactly = 1) { coordinator.loadAndConnect(voiceTarget(), any()) }
     }
 
     @Test
@@ -242,7 +249,7 @@ class JdaPlayerActionsPortTest {
     }
 
     @Test
-    fun `Given a voice caller When a sound plays Then announce in the command channel before the custom-name load`() = runTest {
+    fun `Given a voice caller When a sound plays Then announce before the custom-name load and join`() = runTest {
         givenGuildAndVoice()
         givenContentCommandSeams()
         coEvery { engine.loadAndPlayMultipleWithCustomName(any(), any()) } returns Unit
@@ -256,9 +263,10 @@ class JdaPlayerActionsPortTest {
                 GUILD_LOCALE,
                 "General",
             )
-            coordinator.connectVoice(voiceTarget())
+            coordinator.loadAndConnect(voiceTarget(), any())
             engine.loadAndPlayMultipleWithCustomName(listOf("./audio/rain.mp3"), "rain")
         }
+        coVerify(exactly = 1) { coordinator.loadAndConnect(voiceTarget(), any()) }
     }
 
     @Test
@@ -272,7 +280,7 @@ class JdaPlayerActionsPortTest {
     }
 
     @Test
-    fun `Given a voice caller When tts loads Then announce connect and the encoded Kokoro load in order`() = runTest {
+    fun `Given a voice caller When tts loads Then announce the load and join in order`() = runTest {
         givenGuildAndVoice()
         givenContentCommandSeams()
         coEvery { engine.loadAndPlayTts(any()) } returns Unit
@@ -286,13 +294,14 @@ class JdaPlayerActionsPortTest {
                 GUILD_LOCALE,
                 "General",
             )
-            coordinator.connectVoice(voiceTarget())
+            coordinator.loadAndConnect(voiceTarget(), any())
             engine.loadAndPlayTts("kokoro://?text=hola%20mundo%20%26%20adi%C3%B3s")
         }
+        coVerify(exactly = 1) { coordinator.loadAndConnect(voiceTarget(), any()) }
     }
 
     @Test
-    fun `Given a voice caller When a radio plays Then announce connect and the stream load in order`() = runTest {
+    fun `Given a voice caller When a radio plays Then announce the stream load and join in order`() = runTest {
         givenGuildAndVoice()
         givenContentCommandSeams()
         coEvery { engine.playRadio(any(), any(), any()) } returns Unit
@@ -311,13 +320,14 @@ class JdaPlayerActionsPortTest {
                 GUILD_LOCALE,
                 "General",
             )
-            coordinator.connectVoice(voiceTarget())
+            coordinator.loadAndConnect(voiceTarget(), any())
             engine.playRadio("Jungle FM", "https://radio.example/live", "https://radio.example/icon.png")
         }
+        coVerify(exactly = 1) { coordinator.loadAndConnect(voiceTarget(), any()) }
     }
 
     @Test
-    fun `Given a caller outside voice When a content command runs Then skip the connect seam and still load`() = runTest {
+    fun `Given a caller outside voice When a content command runs Then load without joining`() = runTest {
         givenGuildAndVoice()
         every { voiceState.channel } returns null
         givenContentCommandSeams()
@@ -325,8 +335,34 @@ class JdaPlayerActionsPortTest {
 
         port.playSound(actor(), "rain")
 
-        coVerify(exactly = 0) { coordinator.connectVoice(any()) }
+        coVerify(exactly = 0) { coordinator.loadAndConnect(any(), any()) }
         coVerify(exactly = 1) { engine.loadAndPlayMultipleWithCustomName(listOf("./audio/rain.mp3"), "rain") }
+    }
+
+    @Test
+    fun `Given a failing load When a content command runs Then the load failure never joins voice`() = runTest {
+        givenGuildAndVoice()
+        justRun { coordinator.recordCommand(any(), any(), any(), any()) }
+        // Mirrors the coordinator contract: a load that throws is logged and never reaches a join.
+        coEvery { coordinator.loadAndConnect(any(), any()) } coAnswers {
+            try {
+                secondArg<suspend () -> Unit>().invoke()
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                // The coordinator owns the load-failure classification; the port must not react.
+            }
+        }
+        coEvery { engine.loadAndPlay(any(), any()) } throws IllegalStateException("provider boom")
+
+        port.loadNext(actor(), "track")
+
+        // Then: one announcement, one load-then-join hand-off, and no post-failure retry or connect.
+        coVerify(exactly = 1) { coordinator.loadAndConnect(voiceTarget(), any()) }
+        coVerify(exactly = 1) { engine.loadAndPlay("track", true) }
+        coVerify(exactly = 1) { coordinator.recordCommand(any(), any(), any(), any()) }
+        verify(exactly = 1) { runtime.engineFor(guild) }
+        verify(exactly = 2) { runtime.messagesFor(guild) }
     }
 
     @Test

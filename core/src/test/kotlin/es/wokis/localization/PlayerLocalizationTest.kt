@@ -121,7 +121,6 @@ class PlayerLocalizationTest {
             PlayerMessageKeys.PLAY_COMMAND_DESCRIPTION,
             PlayerMessageKeys.PLAY_COMMAND_INPUT_DESCRIPTION,
             PlayerMessageKeys.PLAYER_COMMAND_DESCRIPTION,
-            PlayerMessageKeys.PLAYER_COMMAND_ACTION_DESCRIPTION,
         ).forEach { key ->
             assertTrue(catalog.getDefaultString(key).isNotBlank(), "Missing English description for $key")
             assertEquals(2, catalog.getLocalizations(key).size, "Missing translation for $key")

@@ -6,6 +6,7 @@ import com.sedmelluq.discord.lavaplayer.track.AudioTrack
 import io.mockk.mockk
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -110,19 +111,18 @@ class KokoroSourceManagerTest {
     }
 
     @Test
-    fun `Given a KokoroSourceManager When loadItem has no text parameter Then the full query is used as raw text`() {
+    fun `Given a KokoroSourceManager When loadItem has no text parameter Then throw IllegalArgumentException`() {
         // Given - URL without a text query parameter
         val manager = mockk<DefaultAudioPlayerManager>()
         val reference = AudioReference("kokoro://?voice=af_sarah", null)
 
         // When
-        val actual = sourceManager.loadItem(manager, reference)
+        val failure = assertFailsWith<IllegalArgumentException> {
+            sourceManager.loadItem(manager, reference)
+        }
 
-        // Then - current parser semantics treat the full query as the raw text
-        assertTrue(actual is KokoroAudioTrack)
-        val track = actual as KokoroAudioTrack
-        assertEquals("voice=af_sarah", track.rawText)
-        assertEquals("TTS Message: voice=af_sarah", track.info.title)
+        // Then - the raw query is not accepted as text anymore; text is mandatory
+        assertEquals("Missing ?text= in kokoro URL", failure.message)
     }
 
     @Test

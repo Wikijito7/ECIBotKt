@@ -93,18 +93,32 @@ class JdaBootstrapSeamTest {
     }
 
     @Test
-    fun `Given the voice gateway intents When inspected Then only the non-privileged voice-state intent is enabled`() {
-        assertEquals(setOf(GatewayIntent.GUILD_VOICE_STATES), VOICE_GATEWAY_INTENTS)
-        assertEquals(1, VOICE_GATEWAY_INTENTS.size)
+    fun `Given the gateway intents When inspected Then voice and message intents are enabled with MESSAGE_CONTENT by design`() {
+        assertEquals(
+            setOf(
+                GatewayIntent.GUILD_VOICE_STATES,
+                GatewayIntent.GUILD_MESSAGES,
+                GatewayIntent.DIRECT_MESSAGES,
+                GatewayIntent.MESSAGE_CONTENT,
+            ),
+            VOICE_GATEWAY_INTENTS,
+        )
+        assertEquals(4, VOICE_GATEWAY_INTENTS.size)
 
-        val privileged = setOf(
+        // MESSAGE_CONTENT is privileged but requested on purpose: the chat pipeline needs the
+        // message text for link rewriting and keyword reactions.
+        assertTrue(
+            GatewayIntent.MESSAGE_CONTENT in VOICE_GATEWAY_INTENTS,
+            "MESSAGE_CONTENT is privileged by design for the chat message pipeline",
+        )
+
+        val otherPrivileged = setOf(
             GatewayIntent.GUILD_MEMBERS,
             GatewayIntent.GUILD_PRESENCES,
-            GatewayIntent.MESSAGE_CONTENT,
         )
         assertTrue(
-            VOICE_GATEWAY_INTENTS.none(privileged::contains),
-            "the isolated runtime must not request a privileged intent",
+            VOICE_GATEWAY_INTENTS.none(otherPrivileged::contains),
+            "the isolated runtime must not request unrelated privileged intents",
         )
     }
 

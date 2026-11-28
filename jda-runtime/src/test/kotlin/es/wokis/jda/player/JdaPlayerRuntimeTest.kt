@@ -1,11 +1,13 @@
 package es.wokis.jda.player
 
 import es.wokis.commands.player.PlayerMessageCoordinator
+import es.wokis.commands.player.PlayerVoiceTarget
 import es.wokis.domain.locale.GetGuildLocaleUseCase
 import es.wokis.domain.locale.LocaleCode
 import es.wokis.domain.locale.LocaleRepository
 import es.wokis.domain.model.ChannelId
 import es.wokis.domain.model.GuildId
+import es.wokis.jda.voice.JdaAudioSendHandler
 import es.wokis.localization.GuildLocalizationService
 import es.wokis.localization.LocalizationCatalog
 import es.wokis.player.engine.PlayerEngine
@@ -16,6 +18,7 @@ import es.wokis.player.engine.audio.PlayerAudioState
 import es.wokis.player.engine.event.PlayerEvent
 import es.wokis.player.engine.model.PlayerSnapshot
 import es.wokis.player.engine.model.PlayerTrack
+import io.mockk.coEvery
 import io.mockk.coJustRun
 import io.mockk.coVerify
 import io.mockk.every
@@ -34,6 +37,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -53,6 +57,7 @@ import org.junit.jupiter.api.Test
 import java.util.function.Consumer
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -453,6 +458,32 @@ class JdaPlayerRuntimeTest {
         }
     }
 
+    @Test
+    fun `Given an exhausted same-channel pipeline When a content load starts a track Then install a fresh live pipeline`() =
+        runTest {
+            val fixture = SameChannelPipelineFixture(testScheduler)
+            val runtime = testRuntime(fixture.scope) { UnconfinedTestDispatcher(testScheduler) }
+            try {
+                assertTrue(
+                    runtime.connect(fixture.guild, fixture.channel),
+                    "the fixture must own a same-channel session",
+                )
+                val drained = requireNotNull(fixture.handlers.singleOrNull()) as JdaAudioSendHandler
+                assertFalse(drained.canProvide(), "the idle engine must exhaust the first pipeline")
+
+                val coordinator = runtime.messagesFor(fixture.guild)
+                coordinator.recordTestCommand()
+                coordinator.loadAndConnect(fixture.target) { fixture.engine.loadAndPlay("track") }
+                advanceUntilIdle()
+
+                // Then: the join ran after the track went live, so the same channel got a new pipeline.
+                fixture.assertFreshLivePipeline(drained)
+            } finally {
+                fixture.scope.cancel()
+                unmockkObject(PlayerEngines)
+            }
+        }
+
     private fun testRuntime(
         scope: CoroutineScope,
         serialDispatcherFactory: () -> CoroutineDispatcher,
@@ -515,19 +546,100 @@ class JdaPlayerRuntimeTest {
         override suspend fun getAllGuildLocales(): Map<GuildId, LocaleCode> = emptyMap()
     }
 
-    private class FakeRuntimeStream : ContinuousPlayerAudioStream {
+    private class FakeRuntimeStream(
+        var nextState: PlayerAudioState = PlayerAudioState.PausedSilence,
+    ) : ContinuousPlayerAudioStream {
         var closeCalls = 0
             private set
 
-        override fun next(): PlayerAudioState = PlayerAudioState.PausedSilence
+        override fun next(): PlayerAudioState = nextState
 
         override fun close() {
             closeCalls++
         }
     }
 
+    /**
+     * A guild whose live session already runs an exhausted pipeline on an idle engine.
+     *
+     * [engine] only hands out a drained stream until a load starts a track, so a premature connect
+     * can never mask the exhaustion latch the content-command ordering must avoid.
+     */
+    private class SameChannelPipelineFixture(scheduler: TestCoroutineScheduler) {
+        val scope: CoroutineScope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(scheduler))
+        private val engineEvents = MutableSharedFlow<PlayerEvent>(extraBufferCapacity = 8)
+        private val drainedStream = FakeRuntimeStream(PlayerAudioState.Ended)
+        private val liveStream = FakeRuntimeStream()
+        private var trackStarted = false
+        private val track = PlayerTrack(identifier = "id", title = "Song", author = "Artist")
+        private var connected = false
+        private val audioManager: AudioManager = mockk()
+
+        val handlers = mutableListOf<AudioSendHandler>()
+        val channel: VoiceChannel = mockk {
+            every { idLong } returns VOICE_CHANNEL_ID
+            every { name } returns "General"
+        }
+        val commandChannel = RecordingRuntimeChannel(COMMAND_CHANNEL_ID)
+        private val jdaMock: JDA = mockk {
+            every { getVoiceChannelById(VOICE_CHANNEL_ID) } returns channel
+            every { getTextChannelById(COMMAND_CHANNEL_ID) } returns commandChannel.channel
+        }
+        val guild: Guild = mockk {
+            every { idLong } returns GUILD_ID
+            every { jda } returns jdaMock
+            every { getVoiceChannelById(VOICE_CHANNEL_ID) } returns channel
+            every { audioManager } returns this@SameChannelPipelineFixture.audioManager
+        }
+        val target = PlayerVoiceTarget(
+            channelId = ChannelId(VOICE_CHANNEL_ID.toULong()),
+            channelName = "General",
+        )
+        val engine: PlayerEngine = mockk {
+            every { events } returns engineEvents
+            every { snapshot() } returns PlayerSnapshot(current = track, hasActiveTrack = true)
+            every { audioStream() } answers { if (trackStarted) liveStream else drainedStream }
+            coEvery { loadAndPlay(any()) } coAnswers {
+                // The track starts only after the content load ran, never before it.
+                trackStarted = true
+                engineEvents.emit(PlayerEvent.TrackStarted(track))
+            }
+            justRun { close() }
+        }
+
+        init {
+            mockkObject(PlayerEngines)
+            every { PlayerEngines.factory(any()) } returns mockk {
+                every { create() } returns engine
+                justRun { close() }
+            }
+            every { audioManager.isConnected } answers { connected }
+            every { audioManager.connectionStatus } answers {
+                if (connected) ConnectionStatus.CONNECTED else ConnectionStatus.NOT_CONNECTED
+            }
+            every { audioManager.setSendingHandler(any<AudioSendHandler>()) } answers {
+                handlers += firstArg<AudioSendHandler>()
+            }
+            every { audioManager.setSendingHandler(null) } returns Unit
+            every { audioManager.openAudioConnection(channel) } answers { connected = true }
+            every { audioManager.closeAudioConnection() } answers { connected = false }
+        }
+
+        fun assertFreshLivePipeline(drained: JdaAudioSendHandler) {
+            assertEquals(2, handlers.size, "the load must install exactly one fresh pipeline")
+            val fresh = requireNotNull(handlers.last()) as JdaAudioSendHandler
+            assertNotSame(drained, fresh, "the exhausted pipeline must never be reused")
+            assertTrue(fresh.canProvide(), "the loaded track must flow through a live pipeline")
+            assertTrue(drainedStream.closeCalls > 0, "the drained stream must be released")
+            verify(exactly = 1) { audioManager.openAudioConnection(channel) }
+            verify(exactly = 0) { audioManager.closeAudioConnection() }
+            assertEquals(listOf("🎶 Playing Artist - Song in General"), commandChannel.sentTexts)
+        }
+    }
+
     private companion object {
         private const val GUILD_ID = 42L
         private const val COMMAND_CHANNEL_ID = 43L
+        private const val VOICE_CHANNEL_ID = 45L
     }
 }

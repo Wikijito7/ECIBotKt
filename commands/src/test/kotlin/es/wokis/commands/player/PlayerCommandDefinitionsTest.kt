@@ -61,33 +61,32 @@ class PlayerCommandDefinitionsTest {
     }
 
     @Test
-    fun `Given the play definition When built Then require the input option`() {
+    fun `Given the play definition When built Then require the content option`() {
         val definition = PlayerCommandDefinitions.play(localization.service)
 
         assertEquals("play", definition.name)
         assertEquals(localization.english(PlayerMessageKeys.PLAY_COMMAND_DESCRIPTION), definition.description)
         val option = requireNotNull(definition.stringOption)
-        assertEquals("input", option.name)
+        assertEquals("content", option.name)
+        assertEquals(PlayerCommandDefinitions.PLAY_OPTION_CONTENT, option.name)
         assertTrue(option.required)
         assertEquals(supportedLocales, option.descriptionLocalizations.keys)
     }
 
     @Test
-    fun `Given the player definition When built Then keep the action option optional`() {
-        val definition = PlayerCommandDefinitions.player(localization.service)
-
-        assertEquals("player", definition.name)
-        val option = requireNotNull(definition.stringOption)
-        assertEquals("action", option.name)
-        assertFalse(option.required)
+    fun `Given the player definition When built Then publish Kord's optionless public command`() {
+        assertOptionless(
+            PlayerCommandDefinitions.player(localization.service),
+            PlayerCommandDefinitions.PLAYER_COMMAND_NAME,
+            PlayerMessageKeys.PLAYER_COMMAND_DESCRIPTION,
+        )
     }
 
     @Test
     fun `Given every command name constant When compared Then it matches Kord's registration`() {
         assertEquals("play", PlayerCommandDefinitions.PLAY_COMMAND_NAME)
-        assertEquals("input", PlayerCommandDefinitions.PLAY_OPTION_INPUT)
+        assertEquals("content", PlayerCommandDefinitions.PLAY_OPTION_CONTENT)
         assertEquals("player", PlayerCommandDefinitions.PLAYER_COMMAND_NAME)
-        assertEquals("action", PlayerCommandDefinitions.PLAYER_OPTION_ACTION)
         assertEquals("skip", PlayerCommandDefinitions.SKIP_COMMAND_NAME)
         assertEquals("shuffle", PlayerCommandDefinitions.SHUFFLE_COMMAND_NAME)
         assertEquals("next", PlayerCommandDefinitions.NEXT_COMMAND_NAME)

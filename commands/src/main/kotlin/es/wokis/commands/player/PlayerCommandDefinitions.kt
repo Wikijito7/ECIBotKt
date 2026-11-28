@@ -13,9 +13,8 @@ import es.wokis.localization.PlayerMessageKeys
  */
 object PlayerCommandDefinitions {
     const val PLAY_COMMAND_NAME = "play"
-    const val PLAY_OPTION_INPUT = "input"
+    const val PLAY_OPTION_CONTENT = "content"
     const val PLAYER_COMMAND_NAME = "player"
-    const val PLAYER_OPTION_ACTION = "action"
 
     const val SKIP_COMMAND_NAME = "skip"
     const val SHUFFLE_COMMAND_NAME = "shuffle"
@@ -35,7 +34,7 @@ object PlayerCommandDefinitions {
         description = localization.getDefaultString(PlayerMessageKeys.PLAY_COMMAND_DESCRIPTION),
         adminOnly = false,
         stringOption = StringOptionDefinition(
-            name = PLAY_OPTION_INPUT,
+            name = PLAY_OPTION_CONTENT,
             description = localization.getDefaultString(PlayerMessageKeys.PLAY_COMMAND_INPUT_DESCRIPTION),
             required = true,
             descriptionLocalizations = localization.getLocalizations(
@@ -45,22 +44,13 @@ object PlayerCommandDefinitions {
         descriptionLocalizations = localization.getLocalizations(PlayerMessageKeys.PLAY_COMMAND_DESCRIPTION),
     )
 
-    fun player(localization: GuildLocalizationService): CommandDefinition = CommandDefinition(
-        name = PLAYER_COMMAND_NAME,
-        description = localization.getDefaultString(PlayerMessageKeys.PLAYER_COMMAND_DESCRIPTION),
-        adminOnly = false,
-        stringOption = StringOptionDefinition(
-            name = PLAYER_OPTION_ACTION,
-            description = localization.getDefaultString(PlayerMessageKeys.PLAYER_COMMAND_ACTION_DESCRIPTION),
-            // Beyond Kord's optionless `/player`: the optional action stays as an interim text
-            // control alongside the player embed buttons.
-            required = false,
-            descriptionLocalizations = localization.getLocalizations(
-                PlayerMessageKeys.PLAYER_COMMAND_ACTION_DESCRIPTION,
-            ),
-        ),
-        descriptionLocalizations = localization.getLocalizations(PlayerMessageKeys.PLAYER_COMMAND_DESCRIPTION),
-    )
+    /** Kord parity: `/player` takes no options; the embed buttons drive playback. */
+    fun player(localization: GuildLocalizationService): CommandDefinition =
+        optionless(
+            name = PLAYER_COMMAND_NAME,
+            descriptionKey = PlayerMessageKeys.PLAYER_COMMAND_DESCRIPTION,
+            localization = localization,
+        )
 
     /** Kord parity: `/skip` takes no options. */
     fun skip(localization: GuildLocalizationService): CommandDefinition =

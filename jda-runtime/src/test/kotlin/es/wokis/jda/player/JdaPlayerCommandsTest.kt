@@ -24,6 +24,7 @@ import io.mockk.slot
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -97,7 +98,7 @@ class JdaPlayerCommandsTest {
     }
 
     @Test
-    fun `Given the player definitions When inspected Then they are public guild commands with a required input and an optional action`() {
+    fun `Given the player definitions When inspected Then they are public guild commands with a required input and no player option`() {
         val play = PlayerCommandDefinitions.play(localization)
         val control = PlayerCommandDefinitions.player(localization)
 
@@ -119,8 +120,8 @@ class JdaPlayerCommandsTest {
         )
 
         val playOption = requireNotNull(play.stringOption)
-        assertEquals(JdaPlayCommand.OPTION_INPUT, playOption.name)
-        assertEquals("input", playOption.name)
+        assertEquals(JdaPlayCommand.OPTION_CONTENT, playOption.name)
+        assertEquals("content", playOption.name)
         assertTrue(playOption.required)
         assertFalse(playOption.autocomplete)
         assertEquals(
@@ -128,25 +129,15 @@ class JdaPlayerCommandsTest {
             playOption.descriptionLocalizations.keys,
         )
 
-        val controlOption = requireNotNull(control.stringOption)
-        assertEquals(JdaPlayerControlCommand.OPTION_ACTION, controlOption.name)
-        assertEquals("action", controlOption.name)
-        assertFalse(
-            controlOption.required,
-            "Kord parity: an omitted /player action shows the player view, so the option must stay optional",
-        )
-        assertFalse(controlOption.autocomplete)
-        assertEquals(
-            setOf(LocaleCode("en-US"), LocaleCode("es-ES")),
-            controlOption.descriptionLocalizations.keys,
-        )
+        val controlOption = control.stringOption
+        assertNull(controlOption, "Kord parity: /player takes no options, the buttons drive playback")
     }
 
     @Test
     fun `Given a play invocation When handled Then defer publicly before loading and reply publicly`() = runTest {
         val controller = newController()
         val order = mutableListOf<String>()
-        val context = context(JdaPlayCommand.COMMAND_NAME, mapOf(JdaPlayCommand.OPTION_INPUT to "track"))
+        val context = context(JdaPlayCommand.COMMAND_NAME, mapOf(JdaPlayCommand.OPTION_CONTENT to "track"))
         val responder = mockk<CommandResponder>()
         val response = slot<CommandResponse>()
         coEvery { responder.defer(ephemeral = false) } coAnswers { order += "defer" }
@@ -171,61 +162,57 @@ class JdaPlayerCommandsTest {
     }
 
     @Test
-    fun `Given a player invocation When handled Then defer publicly before controlling and reply publicly`() = runTest {
+    fun `Given a player invocation When handled Then defer publicly before rendering the view and reply publicly`() = runTest {
         val controller = newController()
         val order = mutableListOf<String>()
-        val context = context(
-            JdaPlayerControlCommand.COMMAND_NAME,
-            mapOf(JdaPlayerControlCommand.OPTION_ACTION to "pause"),
-        )
+        val context = context(JdaPlayerControlCommand.COMMAND_NAME, emptyMap())
         val responder = mockk<CommandResponder>()
         val response = slot<CommandResponse>()
         coEvery { responder.defer(ephemeral = false) } coAnswers { order += "defer" }
-        coEvery { controller.control(any(), "pause") } coAnswers {
+        coEvery { controller.control(any(), "") } coAnswers {
             order += "control"
-            "paused"
+            "player shown"
         }
         coEvery { responder.respond(capture(response)) } coAnswers { order += "respond" }
 
         JdaPlayerControlCommand(controller, localization).handle(context, responder)
 
         assertEquals(listOf("defer", "control", "respond"), order)
-        assertEquals(CommandResponse(content = "paused", ephemeral = false), response.captured)
+        assertEquals(CommandResponse(content = "player shown", ephemeral = false), response.captured)
         coVerify(exactly = 1) { responder.defer(ephemeral = false) }
         coVerify(exactly = 0) { responder.defer(ephemeral = true) }
         coVerify(exactly = 1) {
             controller.control(
                 match { it.commandName == JdaPlayerControlCommand.COMMAND_NAME },
-                "pause",
+                "",
             )
         }
     }
 
     @Test
-    fun `Given a missing action When the player command is handled Then defer publicly and pass an empty string`() =
-        runTest {
-            val controller = newController()
-            val order = mutableListOf<String>()
-            val context = context(JdaPlayerControlCommand.COMMAND_NAME, emptyMap())
-            val responder = mockk<CommandResponder>()
-            coEvery { responder.defer(ephemeral = false) } coAnswers { order += "defer" }
-            coEvery { controller.control(any(), "") } coAnswers {
-                order += "control"
-                "player shown"
-            }
-            coEvery { responder.respond(CommandResponse(content = "player shown", ephemeral = false)) } coAnswers {
-                order += "respond"
-            }
-
-            JdaPlayerControlCommand(controller, localization).handle(context, responder)
-
-            assertEquals(listOf("defer", "control", "respond"), order)
-            coVerify(exactly = 1) { responder.defer(ephemeral = false) }
-            coVerify(exactly = 1) { controller.control(any(), "") }
-            coVerify(exactly = 1) {
-                responder.respond(CommandResponse(content = "player shown", ephemeral = false))
-            }
+    fun `Given a stale action option When the player command is handled Then ignore it and render the view`() = runTest {
+        val controller = newController()
+        val order = mutableListOf<String>()
+        val context = context(JdaPlayerControlCommand.COMMAND_NAME, mapOf("action" to "pause"))
+        val responder = mockk<CommandResponder>()
+        coEvery { responder.defer(ephemeral = false) } coAnswers { order += "defer" }
+        coEvery { controller.control(any(), "") } coAnswers {
+            order += "control"
+            "player shown"
         }
+        coEvery { responder.respond(CommandResponse(content = "player shown", ephemeral = false)) } coAnswers {
+            order += "respond"
+        }
+
+        JdaPlayerControlCommand(controller, localization).handle(context, responder)
+
+        assertEquals(listOf("defer", "control", "respond"), order)
+        coVerify(exactly = 1) { responder.defer(ephemeral = false) }
+        coVerify(exactly = 1) { controller.control(any(), "") }
+        coVerify(exactly = 1) {
+            responder.respond(CommandResponse(content = "player shown", ephemeral = false))
+        }
+    }
 
     @Test
     fun `Given a missing option When the play command is handled Then defer before playing and pass an empty string`() =

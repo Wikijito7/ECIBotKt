@@ -7,6 +7,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -101,37 +102,53 @@ class JdaCommandResponderTest {
     }
 
     @Test
-    fun `Given a failing defer When the failure is handled Then restore IDLE and allow an immediate reply`() = runTest {
+    fun `Given a fresh interaction When inspected Then it can respond`() {
+        assertTrue(responder.canRespond)
+    }
+
+    @Test
+    fun `Given a successful defer When inspected Then it can still respond`() = runTest {
+        responder.defer(ephemeral = true)
+
+        assertTrue(responder.canRespond)
+    }
+
+    @Test
+    fun `Given a successful response When inspected Then it can no longer respond`() = runTest {
+        responder.respond(CommandResponse("hello"))
+
+        assertFalse(responder.canRespond)
+    }
+
+    @Test
+    fun `Given a failing defer When the failure is handled Then make the acknowledgement terminal and reject a reply`() = runTest {
         delegate.failNextDefer(IllegalStateException("defer rejected"))
 
         val error = runCatching { responder.defer(ephemeral = true) }.exceptionOrNull()
 
         assertTrue(error is IllegalStateException, "Expected IllegalStateException but was $error")
+        assertFalse(responder.canRespond, "A failed acknowledgement must not be retried")
         assertEquals(listOf(FakeInteractionResponseDelegate.Operation.Defer(true)), delegate.defers)
 
-        responder.respond(CommandResponse("fallback", ephemeral = true))
+        val replyError = expectIllegalState { responder.respond(CommandResponse("fallback", ephemeral = true)) }
 
-        assertEquals(listOf(FakeInteractionResponseDelegate.Operation.Reply("fallback", true)), delegate.replies)
+        assertTrue(replyError.message!!.contains("acknowledgement failed"))
+        assertTrue(delegate.replies.isEmpty(), "A terminal acknowledgement must not reach the gateway")
         assertTrue(delegate.edits.isEmpty())
     }
 
     @Test
-    fun `Given a failing defer When deferring again Then retry the defer and edit the original`() = runTest {
+    fun `Given a failing defer When deferring again Then reject the retry without a second REST call`() = runTest {
         delegate.failNextDefer(IllegalStateException("defer rejected"))
         runCatching { responder.defer(ephemeral = true) }
 
-        responder.defer(ephemeral = false)
-        responder.respond(CommandResponse("done"))
+        assertFalse(responder.canRespond)
+        val error = expectIllegalState { responder.defer(ephemeral = false) }
 
-        assertEquals(
-            listOf(
-                FakeInteractionResponseDelegate.Operation.Defer(true),
-                FakeInteractionResponseDelegate.Operation.Defer(false),
-            ),
-            delegate.defers,
-        )
+        assertTrue(error.message!!.contains("cannot be retried"))
+        assertEquals(listOf(FakeInteractionResponseDelegate.Operation.Defer(true)), delegate.defers)
         assertTrue(delegate.replies.isEmpty())
-        assertEquals(listOf(FakeInteractionResponseDelegate.Operation.Edit("done")), delegate.edits)
+        assertTrue(delegate.edits.isEmpty())
     }
 
     @Test
@@ -143,6 +160,7 @@ class JdaCommandResponderTest {
         assertTrue(error is IllegalStateException, "Expected IllegalStateException but was $error")
         assertEquals(listOf(FakeInteractionResponseDelegate.Operation.Reply("first", false)), delegate.replies)
 
+        assertTrue(responder.canRespond, "A failed reply restores IDLE and can be retried")
         responder.respond(CommandResponse("retry"))
 
         assertEquals(
@@ -166,6 +184,7 @@ class JdaCommandResponderTest {
         assertEquals(listOf(FakeInteractionResponseDelegate.Operation.Defer(true)), delegate.defers)
         assertEquals(listOf(FakeInteractionResponseDelegate.Operation.Edit("first")), delegate.edits)
 
+        assertTrue(responder.canRespond, "A failed deferred edit keeps DEFERRED and can be retried")
         responder.respond(CommandResponse("second"))
 
         assertTrue(delegate.replies.isEmpty())

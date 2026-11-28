@@ -72,6 +72,7 @@ class PlayerMessageCoordinator(
      */
     private val embedSignal = Channel<Unit>(Channel.CONFLATED)
     private val leaveTimer = AtomicReference<Job?>(null)
+    private val pendingJoin = AtomicReference<Job?>(null)
 
     /** Set before the signal closes so the embed loop never restarts on a normal shutdown. */
     @Volatile
@@ -156,29 +157,52 @@ class PlayerMessageCoordinator(
         if (channelName != null) recordedVoiceChannelName = channelName
     }
 
-    /** Loads [input] and joins voice once it is active; failures surface as chat messages. */
+    /**
+     * Kord parity: splits [input] into space-separated tokens, rewrites each monochrome link to its
+     * Tidal equivalent and loads them in caller order; joins voice once a track is active.
+     */
     fun startPlayback(target: PlayerVoiceTarget, input: String) {
         voiceChannelId = target.channelId
         cancelLeaveTimer()
-        coordinatorScope.launch { runPlayback(target, input) }
+        val tracks = input.split(SOUNDS_SEPARATOR)
+            .map { it.transformMonochromeToTidal() }
+            .filter { it.isNotEmpty() }
+        coordinatorScope.launch { loadAndConnect(target) { engine.loadAndPlayMultiple(tracks) } }
     }
 
     /**
-     * Joins [target] before a content load that does not go through [startPlayback].
+     * Runs [load], then joins [target] once it made a track active, mirroring [startPlayback].
      *
-     * Kord parity: the connect is attempted before the load starts, records the connected channel
-     * for later now-playing announcements and cancels a pending leave. A refused or failed
-     * connection is not fatal — it is announced with the same non-fatal warning `/play` emits and
-     * the caller's load still runs.
+     * Content commands must not connect before their load: joining while the engine is still
+     * terminated installs a pipeline that latches exhaustion, so the loaded track is never audible.
+     * A refused or failed connection is announced with the same non-fatal warning `/play` emits and
+     * never blocks the load.
      */
-    suspend fun connectVoice(target: PlayerVoiceTarget) {
+    suspend fun loadAndConnect(target: PlayerVoiceTarget, load: suspend () -> Unit) {
         voiceChannelId = target.channelId
         cancelLeaveTimer()
-        connect(target)
+        // A newer voice intent supersedes a join still waiting for an earlier load.
+        pendingJoin.getAndSet(null)?.cancel()
+        val baseRevision = eventsPort.playbackState.value.revision
+        try {
+            load()
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Exception) {
+            LOG.warn("The player load failed before an event was published", error)
+            return
+        }
+        val join = coordinatorScope.launch(start = CoroutineStart.LAZY) {
+            awaitActiveAndConnect(target, baseRevision)
+        }
+        // Install the join before starting it so a concurrent command can never miss a live job.
+        pendingJoin.getAndSet(join)?.cancel()
+        join.start()
     }
 
     override fun close() {
         cancelLeaveTimer()
+        pendingJoin.getAndSet(null)?.cancel()
         embedCollectorStopped = true
         embedSignal.close()
         eventQueue.close()
@@ -372,16 +396,8 @@ class PlayerMessageCoordinator(
         leaveTimer.getAndSet(null)?.cancel()
     }
 
-    private suspend fun runPlayback(target: PlayerVoiceTarget, input: String) {
-        val baseRevision = eventsPort.playbackState.value.revision
-        try {
-            engine.loadAndPlay(input)
-        } catch (cancellation: CancellationException) {
-            throw cancellation
-        } catch (error: Exception) {
-            LOG.warn("The player load failed before an event was published", error)
-            return
-        }
+    /** `/play` parity: an already playing track connects at once, a fresh one waits for its start. */
+    private suspend fun awaitActiveAndConnect(target: PlayerVoiceTarget, baseRevision: Long) {
         // A track was already playing: the new input is queued, so there is no start to wait for.
         if (eventsPort.playbackState.value.activeTrack) {
             connect(target)
@@ -420,6 +436,7 @@ class PlayerMessageCoordinator(
 
     private companion object {
         private val LOG = LoggerFactory.getLogger(PlayerMessageCoordinator::class.java)
+        private const val SOUNDS_SEPARATOR = " "
     }
 }
 

@@ -106,6 +106,55 @@ class JdaRadioCatalogPortTest {
     }
 
     @Test
+    fun `Given a fresh country list When requested again inside the hour Then reuse it without another call`() = runTest {
+        var now = 1_000_000L
+        val port = JdaRadioCatalogPort(http, clock = { now })
+        coEvery { http.get("/radio/countrycodes") } returns """{"countryCode":["ES","US"]}"""
+
+        assertEquals(listOf("ES", "US"), port.countryCodes())
+        now += 3_599_999L
+        assertEquals(listOf("ES", "US"), port.countryCodes())
+
+        coVerify(exactly = 1) { http.get("/radio/countrycodes") }
+    }
+
+    @Test
+    fun `Given a cached country list at the one hour boundary When requested Then refresh it`() = runTest {
+        var now = 0L
+        val port = JdaRadioCatalogPort(http, clock = { now })
+        coEvery { http.get("/radio/countrycodes") }.returnsMany(
+            listOf(
+                """{"countryCode":["ES","US"]}""",
+                """{"countryCode":["ES","US","FR"]}""",
+            ),
+        )
+
+        assertEquals(listOf("ES", "US"), port.countryCodes())
+        now += 3_600_000L
+        assertEquals(listOf("ES", "US", "FR"), port.countryCodes())
+
+        coVerify(exactly = 2) { http.get("/radio/countrycodes") }
+    }
+
+    @Test
+    fun `Given a failed country lookup When the next call succeeds Then the failure was not cached`() = runTest {
+        var calls = 0
+        val port = JdaRadioCatalogPort(http, clock = { 0L })
+        coEvery { http.get("/radio/countrycodes") } answers {
+            calls++
+            if (calls == 1) {
+                error("endpoint unavailable")
+            }
+            """{"countryCode":["ES"]}"""
+        }
+
+        assertNull(port.countryCodes())
+        assertEquals(listOf("ES"), port.countryCodes())
+
+        coVerify(exactly = 2) { http.get("/radio/countrycodes") }
+    }
+
+    @Test
     fun `Given a transport failure When any lookup runs Then report the adapter's contract value`() = runTest {
         coEvery { http.get(any()) } throws IllegalStateException("endpoint unavailable")
 

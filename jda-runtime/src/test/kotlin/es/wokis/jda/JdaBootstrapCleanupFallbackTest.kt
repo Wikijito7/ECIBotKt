@@ -22,12 +22,15 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.isActive
 import net.dv8tion.jda.api.JDA
+import net.dv8tion.jda.api.OnlineStatus
 import net.dv8tion.jda.api.audio.AudioModuleConfig
+import net.dv8tion.jda.api.entities.Activity
 import net.dv8tion.jda.api.entities.Guild
 import net.dv8tion.jda.api.entities.SelfUser
 import net.dv8tion.jda.api.interactions.commands.Command
 import net.dv8tion.jda.api.interactions.commands.build.CommandData
 import net.dv8tion.jda.api.managers.AudioManager
+import net.dv8tion.jda.api.managers.Presence
 import net.dv8tion.jda.api.requests.restaction.CommandListUpdateAction
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertSame
@@ -252,6 +255,7 @@ class JdaBootstrapCleanupFallbackTest {
         val audioManager: AudioManager = mockk()
         val runtime: Runtime = mockk()
         val selfUser: SelfUser = mockk()
+        private val presence: Presence = mockk()
         private val guildPurgeAction: CommandListUpdateAction = mockk()
         private val globalPublishAction: CommandListUpdateAction = mockk()
 
@@ -274,6 +278,8 @@ class JdaBootstrapCleanupFallbackTest {
             every { jda.addEventListener(*anyVararg()) } just Runs
             every { jda.selfUser } returns selfUser
             every { selfUser.name } returns "Fixture Bot"
+            every { jda.presence } returns presence
+            every { presence.setPresence(any<OnlineStatus>(), any<Activity>()) } just Runs
             every { jda.getGuildById(FIXTURE_GUILD_JDA_ID) } returns guild
             every { guild.idLong } returns FIXTURE_GUILD_JDA_ID
             every { guild.updateCommands() } returns guildPurgeAction

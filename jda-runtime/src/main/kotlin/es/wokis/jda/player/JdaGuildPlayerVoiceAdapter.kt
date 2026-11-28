@@ -119,7 +119,12 @@ internal class JdaGuildPlayerVoiceAdapter(
     private var ownsSession = false
 
     /** Non-null while a reconnect is between its begin and finish phases. */
+    @Volatile
     private var pendingReconnect: ReconnectAttempt? = null
+
+    /** True while an explicit reconnect is closing the old session or reopening the new one. */
+    val isReconnecting: Boolean
+        get() = pendingReconnect != null
 
     init {
         eventJob = scope.launch {
