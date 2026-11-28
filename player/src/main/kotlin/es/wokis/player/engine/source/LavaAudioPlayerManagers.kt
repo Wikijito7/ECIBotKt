@@ -11,7 +11,7 @@ import com.sedmelluq.discord.lavaplayer.source.AudioSourceManagers
 import dev.lavalink.youtube.YoutubeAudioSourceManager
 import dev.lavalink.youtube.YoutubeSourceOptions
 import dev.lavalink.youtube.clients.MusicWithThumbnail
-import dev.lavalink.youtube.clients.TvHtml5EmbeddedWithThumbnail
+import dev.lavalink.youtube.clients.TvHtml5SimplyWithThumbnail
 import dev.lavalink.youtube.clients.Web
 import dev.lavalink.youtube.clients.WebWithThumbnail
 import es.wokis.player.engine.config.PlayerSourcesConfig
@@ -51,7 +51,7 @@ internal object LavaAudioPlayerManagers {
             this.registerSourceManager(
                 YoutubeAudioSourceManager(
                     youtubeOptions,
-                    TvHtml5EmbeddedWithThumbnail(),
+                    TvHtml5SimplyWithThumbnail(),
                     WebWithThumbnail(),
                     MusicWithThumbnail()
                 ).apply {
@@ -83,7 +83,7 @@ internal object LavaAudioPlayerManagers {
                 ).apply {
                     config.spotify.customEndpoint.takeIf { it.isNotEmpty() }?.let {
                         setCustomTokenEndpoint(it)
-                        setPreferAnonymousToken(false)
+                        setPreferPartnerApi(true)
                     }
                 }
             )
