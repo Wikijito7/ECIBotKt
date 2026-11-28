@@ -148,7 +148,7 @@ class JdaGlobalCommandRegistrationTest {
         assertTrue(ttsOption.isRequired, "/tts must keep the required message option")
         assertFalse(ttsOption.isAutoComplete, "/tts must not autocomplete its message option")
 
-        (PUBLIC_PLAYER_COMMANDS - "play" - "player" - "next" - "sound" - "tts").forEach { commandName ->
+        (PUBLIC_PLAYER_COMMANDS - "play" - "next" - "sound" - "tts").forEach { commandName ->
             val command = requireNotNull(byName[commandName]) { "the global set is missing /$commandName" }
             assertTrue(
                 (command as SlashCommandData).options.isEmpty(),

@@ -91,7 +91,7 @@ class CommandDefinitionMappingTest {
     }
 
     @Test
-    fun `Given a public player definition When mapped Then publish an enabled command with the optional action option`() {
+    fun `Given a public player definition When mapped Then publish an enabled optionless command`() {
         val data = PlayerCommandDefinitions.player(localization).toJdaCommandData() as SlashCommandData
 
         assertEquals("player", data.name)
@@ -101,19 +101,8 @@ class CommandDefinitionMappingTest {
             data.description,
         )
         assertEquals(DefaultMemberPermissions.ENABLED, data.defaultPermissions)
-
-        val option = data.options.single()
-        assertEquals(OptionType.STRING, option.type)
-        assertEquals(PlayerCommandDefinitions.PLAYER_OPTION_ACTION, option.name)
-        assertEquals(
-            localization.getDefaultString(PlayerMessageKeys.PLAYER_COMMAND_ACTION_DESCRIPTION),
-            option.description,
-        )
-        assertFalse(
-            option.isRequired,
-            "Kord parity: an omitted /player action shows the player view, so the option must stay optional",
-        )
-        assertFalse(option.isAutoComplete)
+        assertEquals(SUPPORTED_LOCALES, data.descriptionLocalizations.toMap().keys)
+        assertTrue(data.options.isEmpty(), "Kord parity: /player takes no options, the buttons drive playback")
     }
 
     @Test

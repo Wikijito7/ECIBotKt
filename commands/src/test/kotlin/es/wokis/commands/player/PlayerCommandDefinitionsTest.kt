@@ -73,13 +73,12 @@ class PlayerCommandDefinitionsTest {
     }
 
     @Test
-    fun `Given the player definition When built Then keep the action option optional`() {
-        val definition = PlayerCommandDefinitions.player(localization.service)
-
-        assertEquals("player", definition.name)
-        val option = requireNotNull(definition.stringOption)
-        assertEquals("action", option.name)
-        assertFalse(option.required)
+    fun `Given the player definition When built Then publish Kord's optionless public command`() {
+        assertOptionless(
+            PlayerCommandDefinitions.player(localization.service),
+            PlayerCommandDefinitions.PLAYER_COMMAND_NAME,
+            PlayerMessageKeys.PLAYER_COMMAND_DESCRIPTION,
+        )
     }
 
     @Test
@@ -87,7 +86,6 @@ class PlayerCommandDefinitionsTest {
         assertEquals("play", PlayerCommandDefinitions.PLAY_COMMAND_NAME)
         assertEquals("input", PlayerCommandDefinitions.PLAY_OPTION_INPUT)
         assertEquals("player", PlayerCommandDefinitions.PLAYER_COMMAND_NAME)
-        assertEquals("action", PlayerCommandDefinitions.PLAYER_OPTION_ACTION)
         assertEquals("skip", PlayerCommandDefinitions.SKIP_COMMAND_NAME)
         assertEquals("shuffle", PlayerCommandDefinitions.SHUFFLE_COMMAND_NAME)
         assertEquals("next", PlayerCommandDefinitions.NEXT_COMMAND_NAME)
