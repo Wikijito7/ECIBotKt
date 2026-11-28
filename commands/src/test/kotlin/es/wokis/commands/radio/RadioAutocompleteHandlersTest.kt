@@ -9,6 +9,7 @@ import io.mockk.coVerify
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.slot
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
@@ -51,6 +52,22 @@ class RadioAutocompleteHandlersTest {
         assertEquals(listOf("rock one", "hard rock"), captured.captured)
         coVerify(exactly = 1) { catalog.searchStations("rock") }
     }
+
+    @Test
+    fun `Given a catalog search that exceeds the autocomplete budget When play autocompletes Then ack an empty list`() =
+        runTest {
+            coEvery { catalog.searchStations("rock") } coAnswers {
+                delay(AUTOCOMPLETE_TIMEOUT_MILLIS * 2)
+                listOf(radioStation("late rock"))
+            }
+            val captured = everyRespond()
+
+            playHandler.handle(context("radio", "rock"), responder)
+
+            assertEquals(emptyList<String>(), captured.captured)
+            coVerify(exactly = 1) { catalog.searchStations("rock") }
+            coVerify(exactly = 1) { responder.respond(emptyList()) }
+        }
 
     @Test
     fun `Given more than twenty five matches When play autocompletes Then reply only the first twenty five`() = runTest {
@@ -98,6 +115,22 @@ class RadioAutocompleteHandlersTest {
     }
 
     @Test
+    fun `Given a country code lookup that exceeds the autocomplete budget When autocomplete runs Then ack an empty list`() =
+        runTest {
+            coEvery { catalog.countryCodes() } coAnswers {
+                delay(AUTOCOMPLETE_TIMEOUT_MILLIS * 2)
+                listOf("ES")
+            }
+            val captured = everyRespond()
+
+            countryCodeHandler.handle(context("countrycode", "e"), responder)
+
+            assertEquals(emptyList<String>(), captured.captured)
+            coVerify(exactly = 1) { catalog.countryCodes() }
+            coVerify(exactly = 1) { responder.respond(emptyList()) }
+        }
+
+    @Test
     fun `Given more than twenty five country codes When autocomplete runs Then reply only the first twenty five`() = runTest {
         coEvery { catalog.countryCodes() } returns (1..30).map { index -> "X%02d".format(index) }
         val captured = everyRespond()
@@ -130,4 +163,9 @@ class RadioAutocompleteHandlersTest {
         guildId = null,
         input = input,
     )
+
+    private companion object {
+        /** Matches the production autocomplete budget; runTest advances virtual time past it. */
+        private const val AUTOCOMPLETE_TIMEOUT_MILLIS = 1_500L
+    }
 }

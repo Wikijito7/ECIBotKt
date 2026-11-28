@@ -139,7 +139,7 @@ class JdaCommandRouterTest {
     }
 
     @Test
-    fun `Given a handler whose defer fails When it falls back Then restore IDLE and reply immediately`() {
+    fun `Given a handler whose defer fails When it falls back Then skip the reply because the interaction cannot be acknowledged`() {
         val delegate = FakeInteractionResponseDelegate().apply {
             failNextDefer(IllegalStateException("defer rejected"))
         }
@@ -153,13 +153,13 @@ class JdaCommandRouterTest {
         router.close()
 
         assertEquals(listOf(FakeInteractionResponseDelegate.Operation.Defer(true)), delegate.defers)
-        assertEquals(listOf(FakeInteractionResponseDelegate.Operation.Reply("fallback", true)), delegate.replies)
+        assertTrue(delegate.replies.isEmpty(), "A terminal acknowledgement must not receive a fallback reply")
         assertTrue(delegate.edits.isEmpty())
         assertEquals(1, delegate.maxConcurrentOperations)
     }
 
     @Test
-    fun `Given an uncaught defer failure When the event arrives Then the router sends the generic reply`() {
+    fun `Given an uncaught defer failure When the event arrives Then skip the generic reply`() {
         val delegate = FakeInteractionResponseDelegate().apply {
             failNextDefer(IllegalStateException("defer rejected"))
         }
@@ -172,10 +172,7 @@ class JdaCommandRouterTest {
         router.close()
 
         assertEquals(listOf(FakeInteractionResponseDelegate.Operation.Defer(false)), delegate.defers)
-        assertEquals(
-            listOf(FakeInteractionResponseDelegate.Operation.Reply(GENERIC_FAILURE_MESSAGE, true)),
-            delegate.replies
-        )
+        assertTrue(delegate.replies.isEmpty(), "The router must not attempt a reply after a failed acknowledgement")
         assertTrue(delegate.edits.isEmpty())
         assertEquals(1, delegate.maxConcurrentOperations)
     }

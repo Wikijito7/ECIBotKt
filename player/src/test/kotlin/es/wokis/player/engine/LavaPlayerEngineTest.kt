@@ -374,6 +374,26 @@ class LavaPlayerEngineTest {
     }
 
     @Test
+    fun `Given a failing sync load with a token query When it fails Then log the sanitized host without the token`() = runBlocking {
+        val harness = EngineHarness()
+        val input = "https://tts.example.net:8443/v1/audio/speech?text=super-secret-token"
+        every { harness.manager.loadItemSync(input) } throws IllegalStateException("provider rejected")
+        val capture = SimpleLoggerCapture()
+
+        try {
+            harness.engine.loadAndPlayTts(input)
+
+            val logged = capture.text
+            assertTrue(logged.contains("scheme=https"), logged)
+            assertTrue(logged.contains("host=tts.example.net"), logged)
+            assertFalse(logged.contains("super-secret-token"), logged)
+        } finally {
+            capture.close()
+            harness.close()
+        }
+    }
+
+    @Test
     fun `Given delayed async loads When callbacks complete later Then caller order and one ordering key are preserved`() = runBlocking {
         val harness = EngineHarness()
         val inputs = listOf("one", "two", "three")

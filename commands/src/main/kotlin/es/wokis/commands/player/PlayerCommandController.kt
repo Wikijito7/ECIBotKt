@@ -22,18 +22,18 @@ class PlayerCommandController(
     private val localizationService: GuildLocalizationService,
 ) {
 
-    suspend fun play(context: CommandContext, rawInput: String): String {
-        val input = rawInput.trim()
-        if (input.isEmpty()) {
+    suspend fun play(context: CommandContext, rawContent: String): String {
+        val content = rawContent.trim()
+        if (content.isEmpty()) {
             return message(
                 context,
                 PlayerMessageKeys.ERROR_NO_CONTENT_PROVIDED,
-                PlayerCommandDefinitions.PLAY_OPTION_INPUT,
+                PlayerCommandDefinitions.PLAY_OPTION_CONTENT,
             )
         }
         return when (val target = voiceTargets.resolve(context)) {
             is PlayerVoiceTargetResult.Unavailable -> message(context, target.reason.key)
-            is PlayerVoiceTargetResult.Ready -> startPlayback(context, target.target, input)
+            is PlayerVoiceTargetResult.Ready -> startPlayback(context, target.target, content)
         }
     }
 
@@ -93,7 +93,7 @@ class PlayerCommandController(
     private suspend fun startPlayback(
         context: CommandContext,
         target: PlayerVoiceTarget,
-        input: String,
+        content: String,
     ): String {
         // Kord parity: the guild comes from the invocation instead of a second gateway lookup.
         val guildId = context.guildId ?: return message(context, PlayerMessageKeys.ERROR_NO_GUILD)
@@ -105,7 +105,7 @@ class PlayerCommandController(
             guildLocale = context.guildLocale,
             channelName = target.channelName,
         )
-        coordinator.startPlayback(target, input)
+        coordinator.startPlayback(target, content)
         // Kord parity: acknowledge the search immediately; events and failures arrive as chat messages.
         return message(context, PlayerMessageKeys.SEARCHING_SONG)
     }

@@ -5,7 +5,7 @@ import es.wokis.commands.radio.RadioPage
 import es.wokis.commands.radio.RadioStation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.runInterruptible
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -20,6 +20,9 @@ import java.time.Duration
 private const val PRE_ECIBOT_ENDPOINT = "https://pre-ecibot.wokis.es/api"
 private const val PRO_ECIBOT_ENDPOINT = "https://ecibot.wokis.es/api"
 private const val CONNECT_TIMEOUT_SECONDS = 10L
+
+/** Kord parity: `RadioService` reuses a successful country-code list for one hour. */
+private const val COUNTRY_CODES_CACHE_MILLIS = 3_600_000L
 
 /** Whole-request budget: a hung response must not pin an IO thread past the connect budget. */
 private const val REQUEST_TIMEOUT_SECONDS = CONNECT_TIMEOUT_SECONDS
@@ -41,7 +44,8 @@ internal fun interface RadioCatalogHttp {
 /**
  * Production [RadioCatalogHttp] over the JDK client — no extra HTTP dependency in this module.
  *
- * Requests are blocking, so they run on [Dispatchers.IO] and carry a request-level timeout for the
+ * Requests are blocking, so they run on [Dispatchers.IO] through [runInterruptible], which lets a
+ * caller's `withTimeout` interrupt the blocking send, and carry a request-level timeout for the
  * same 10s budget as the connect timeout; a non-2xx status throws and the port turns it into Kord's
  * null result.
  */
@@ -57,7 +61,7 @@ internal class JdkRadioCatalogHttp(
             .timeout(Duration.ofSeconds(REQUEST_TIMEOUT_SECONDS))
             .GET()
             .build()
-        val response = withContext(Dispatchers.IO) {
+        val response = runInterruptible(Dispatchers.IO) {
             client.send(request, HttpResponse.BodyHandlers.ofString())
         }
         check(response.statusCode() in SUCCESS_RANGE) {
@@ -81,7 +85,12 @@ internal class JdkRadioCatalogHttp(
 internal class JdaRadioCatalogPort(
     private val http: RadioCatalogHttp,
     private val json: Json = Json { ignoreUnknownKeys = true },
+    private val clock: () -> Long = System::currentTimeMillis,
 ) : RadioCatalogPort {
+
+    private val countryCodesLock = Any()
+    private var cachedCountryCodes: List<String>? = null
+    private var countryCodesCachedAt = 0L
 
     override suspend fun stationPage(page: Int): RadioPage? = lookup {
         json.decodeFromString<RadioPageJson>(http.get("/radio/page/$page")).toModel()
@@ -115,8 +124,22 @@ internal class JdaRadioCatalogPort(
         json.decodeFromString<RadioStationJson>(http.get("/radio/random")).toModel()
     }
 
-    override suspend fun countryCodes(): List<String>? = lookup {
-        json.decodeFromString<CountryCodesJson>(http.get("/radio/countrycodes")).countryCodes
+    override suspend fun countryCodes(): List<String>? {
+        cachedCountryCodes()?.let { return it }
+        val codes = lookup {
+            json.decodeFromString<CountryCodesJson>(http.get("/radio/countrycodes")).countryCodes
+        } ?: return null
+        synchronized(countryCodesLock) {
+            cachedCountryCodes = codes
+            countryCodesCachedAt = clock()
+        }
+        return codes
+    }
+
+    /** Reuses a fresh successful list; a stale, absent or failed entry falls through to HTTP. */
+    private fun cachedCountryCodes(): List<String>? = synchronized(countryCodesLock) {
+        val codes = cachedCountryCodes ?: return null
+        codes.takeIf { clock() - countryCodesCachedAt < COUNTRY_CODES_CACHE_MILLIS }
     }
 
     private suspend fun <T> lookup(block: suspend () -> T): T? = try {

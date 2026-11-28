@@ -36,8 +36,8 @@ internal object NativeDavePreflight : DavePreflight {
 }
 
 /**
- * Production client factory. Only the non-privileged `GUILD_VOICE_STATES` intent and voice-state
- * cache are enabled; no privileged intent is ever requested.
+ * Production client factory. Voice-state, guild-message and direct-message intents are enabled,
+ * plus the privileged `MESSAGE_CONTENT` intent required to read link and reaction content.
  */
 internal object DefaultJdaClientFactory : JdaClientFactory {
     override fun create(config: JdaRuntimeConfig, audioModuleConfig: AudioModuleConfig): JDA =
@@ -48,8 +48,13 @@ internal object DefaultJdaClientFactory : JdaClientFactory {
             .build()
 }
 
-/** Gateway intents enabled by the isolated runtime: voice states only, none privileged. */
-internal val VOICE_GATEWAY_INTENTS: Set<GatewayIntent> = setOf(GatewayIntent.GUILD_VOICE_STATES)
+/** Gateway intents enabled by the isolated runtime: voice states plus guild/DM message content. */
+internal val VOICE_GATEWAY_INTENTS: Set<GatewayIntent> = setOf(
+    GatewayIntent.GUILD_VOICE_STATES,
+    GatewayIntent.GUILD_MESSAGES,
+    GatewayIntent.DIRECT_MESSAGES,
+    GatewayIntent.MESSAGE_CONTENT,
+)
 
 /**
  * Runs the DAVE preflight and only then creates the gateway client, so a failed preflight aborts

@@ -120,8 +120,8 @@ class JdaPlayerCommandsTest {
         )
 
         val playOption = requireNotNull(play.stringOption)
-        assertEquals(JdaPlayCommand.OPTION_INPUT, playOption.name)
-        assertEquals("input", playOption.name)
+        assertEquals(JdaPlayCommand.OPTION_CONTENT, playOption.name)
+        assertEquals("content", playOption.name)
         assertTrue(playOption.required)
         assertFalse(playOption.autocomplete)
         assertEquals(
@@ -137,7 +137,7 @@ class JdaPlayerCommandsTest {
     fun `Given a play invocation When handled Then defer publicly before loading and reply publicly`() = runTest {
         val controller = newController()
         val order = mutableListOf<String>()
-        val context = context(JdaPlayCommand.COMMAND_NAME, mapOf(JdaPlayCommand.OPTION_INPUT to "track"))
+        val context = context(JdaPlayCommand.COMMAND_NAME, mapOf(JdaPlayCommand.OPTION_CONTENT to "track"))
         val responder = mockk<CommandResponder>()
         val response = slot<CommandResponse>()
         coEvery { responder.defer(ephemeral = false) } coAnswers { order += "defer" }

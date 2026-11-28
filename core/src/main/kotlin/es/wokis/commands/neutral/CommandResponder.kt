@@ -12,11 +12,17 @@ package es.wokis.commands.neutral
  * - A second [defer] after a successful [defer] is rejected, as are [defer] after a successful
  *   [respond] and a second [respond] after a successful [respond]. Rejections are programming
  *   errors and must not issue another gateway call.
- * - If a gateway operation fails, implementations restore the previous state and rethrow the
- *   failure, so the same operation can be retried: a failed [defer] may be retried or followed
- *   by an immediate [respond], and a failed [respond] may be retried.
+ * - A failed [defer] is terminal: the gateway may already have consumed the acknowledgement, so
+ *   the responder rejects further calls and [canRespond] becomes false. A failed [respond] keeps
+ *   its previous state and may be retried.
  */
 interface CommandResponder {
+
+    /**
+     * Whether this invocation can still accept a [defer] or [respond] call. Implementations return
+     * false once the interaction is acknowledged terminally, including after a failed [defer].
+     */
+    val canRespond: Boolean get() = true
 
     /**
      * Acknowledges the invocation without content.

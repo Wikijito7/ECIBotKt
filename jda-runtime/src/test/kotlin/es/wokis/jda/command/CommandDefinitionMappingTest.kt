@@ -119,7 +119,7 @@ class CommandDefinitionMappingTest {
 
         val option = data.options.single()
         assertEquals(OptionType.STRING, option.type)
-        assertEquals(PlayerCommandDefinitions.PLAY_OPTION_INPUT, option.name)
+        assertEquals(PlayerCommandDefinitions.PLAY_OPTION_CONTENT, option.name)
         assertEquals(
             localization.getDefaultString(PlayerMessageKeys.PLAY_COMMAND_INPUT_DESCRIPTION),
             option.description,

@@ -59,6 +59,13 @@ class JdaCommandRouter(
                 throw cancellation
             } catch (error: Exception) {
                 LOG.error("Command /{} failed", event.name, error)
+                if (!responder.canRespond) {
+                    LOG.warn(
+                        "Skipping the failure response for /{} because the interaction can no longer be acknowledged",
+                        event.name,
+                    )
+                    return@launch
+                }
                 try {
                     responder.respond(CommandResponse(GENERIC_FAILURE_MESSAGE, ephemeral = true))
                 } catch (cancellation: CancellationException) {

@@ -3,7 +3,11 @@ package es.wokis.jda.command
 import es.wokis.commands.neutral.AutocompleteContext
 import es.wokis.commands.neutral.AutocompleteHandler
 import es.wokis.commands.neutral.AutocompleteResponder
+import io.mockk.Runs
+import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
+import io.mockk.just
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.CancellationException
@@ -129,6 +133,45 @@ class JdaAutocompleteRouterTest {
     }
 
     @Test
+    fun `Given a throwing handler When autocomplete arrives Then acknowledge an empty choice list`() {
+        val ack: AutocompleteResponder = mockk()
+        coEvery { ack.respond(emptyList()) } just Runs
+        val failing = RecordingHandler("locale", "locale") { throw IllegalStateException("boom") }
+        val router = router(listOf(failing), autocompleteResponder = ack)
+
+        try {
+            router.onCommandAutoCompleteInteraction(event("locale", "locale"))
+
+            assertEquals(1, failing.calls)
+            coVerify(exactly = 1) { ack.respond(emptyList()) }
+        } finally {
+            router.close()
+        }
+    }
+
+    @Test
+    fun `Given a throwing handler and a failing empty ack When autocomplete arrives Then contain both failures and keep routing`() {
+        val ack: AutocompleteResponder = mockk()
+        coEvery { ack.respond(emptyList()) } throws IllegalStateException("interaction already acknowledged")
+        val failing = RecordingHandler("locale", "locale") { throw IllegalStateException("boom") }
+        val surviving = RecordingHandler("sound", "name")
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val router = router(listOf(failing, surviving), scope = scope, autocompleteResponder = ack)
+
+        try {
+            router.onCommandAutoCompleteInteraction(event("locale", "locale"))
+            router.onCommandAutoCompleteInteraction(event("sound", "name"))
+
+            assertEquals(1, failing.calls)
+            assertEquals(1, surviving.calls)
+            coVerify(exactly = 1) { ack.respond(emptyList()) }
+            assertTrue(scope.isActive, "A failing empty ack must not cancel the router scope")
+        } finally {
+            router.close()
+        }
+    }
+
+    @Test
     fun `Given a handler that throws CancellationException When autocomplete arrives Then propagate the cancellation`() {
         val cancellation = CancellationException("autocomplete cancelled")
         val observedJob = AtomicReference<Job?>(null)
@@ -236,6 +279,7 @@ class JdaAutocompleteRouterTest {
         handlers: List<AutocompleteHandler>,
         created: MutableList<CommandAutoCompleteInteractionEvent> = mutableListOf(),
         scope: CoroutineScope = CoroutineScope(Dispatchers.Unconfined),
+        autocompleteResponder: AutocompleteResponder = responder,
     ): JdaAutocompleteRouter {
         every { mapper.map(any()) } returns context
         return JdaAutocompleteRouter(
@@ -243,7 +287,7 @@ class JdaAutocompleteRouterTest {
             contextMapper = mapper,
             responderFactory = { event ->
                 created += event
-                responder
+                autocompleteResponder
             },
             scope = scope,
         )

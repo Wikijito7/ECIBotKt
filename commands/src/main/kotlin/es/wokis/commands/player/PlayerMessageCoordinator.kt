@@ -157,11 +157,17 @@ class PlayerMessageCoordinator(
         if (channelName != null) recordedVoiceChannelName = channelName
     }
 
-    /** Loads [input] and joins voice once it is active; failures surface as chat messages. */
+    /**
+     * Kord parity: splits [input] into space-separated tokens, rewrites each monochrome link to its
+     * Tidal equivalent and loads them in caller order; joins voice once a track is active.
+     */
     fun startPlayback(target: PlayerVoiceTarget, input: String) {
         voiceChannelId = target.channelId
         cancelLeaveTimer()
-        coordinatorScope.launch { loadAndConnect(target) { engine.loadAndPlay(input) } }
+        val tracks = input.split(SOUNDS_SEPARATOR)
+            .map { it.transformMonochromeToTidal() }
+            .filter { it.isNotEmpty() }
+        coordinatorScope.launch { loadAndConnect(target) { engine.loadAndPlayMultiple(tracks) } }
     }
 
     /**
@@ -430,6 +436,7 @@ class PlayerMessageCoordinator(
 
     private companion object {
         private val LOG = LoggerFactory.getLogger(PlayerMessageCoordinator::class.java)
+        private const val SOUNDS_SEPARATOR = " "
     }
 }
 

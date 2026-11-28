@@ -13,7 +13,7 @@ import es.wokis.localization.PlayerMessageKeys
  */
 object PlayerCommandDefinitions {
     const val PLAY_COMMAND_NAME = "play"
-    const val PLAY_OPTION_INPUT = "input"
+    const val PLAY_OPTION_CONTENT = "content"
     const val PLAYER_COMMAND_NAME = "player"
 
     const val SKIP_COMMAND_NAME = "skip"
@@ -34,7 +34,7 @@ object PlayerCommandDefinitions {
         description = localization.getDefaultString(PlayerMessageKeys.PLAY_COMMAND_DESCRIPTION),
         adminOnly = false,
         stringOption = StringOptionDefinition(
-            name = PLAY_OPTION_INPUT,
+            name = PLAY_OPTION_CONTENT,
             description = localization.getDefaultString(PlayerMessageKeys.PLAY_COMMAND_INPUT_DESCRIPTION),
             required = true,
             descriptionLocalizations = localization.getLocalizations(

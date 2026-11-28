@@ -5,8 +5,10 @@ import es.wokis.commands.neutral.CommandDefinition
 import es.wokis.commands.player.PlayerCommandDefinitions
 import es.wokis.commands.radio.RadioCommandDefinitions
 import es.wokis.jda.command.JdaGuildCommandPurger
+import es.wokis.jda.message.JdaChatMessageListener
 import es.wokis.jda.player.JdaPlayCommand
 import es.wokis.jda.player.JdaPlayerControlCommand
+import es.wokis.jda.voice.JdaSelfVoiceStateListener
 import es.wokis.services.config.Config
 import es.wokis.services.config.DatabaseConfig
 import es.wokis.services.config.DeezerConfig
@@ -25,14 +27,17 @@ import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import io.mockk.verify
 import net.dv8tion.jda.api.JDA
+import net.dv8tion.jda.api.OnlineStatus
 import net.dv8tion.jda.api.Permission
 import net.dv8tion.jda.api.audio.AudioModuleConfig
+import net.dv8tion.jda.api.entities.Activity
 import net.dv8tion.jda.api.entities.Guild
 import net.dv8tion.jda.api.entities.SelfUser
 import net.dv8tion.jda.api.interactions.commands.Command
 import net.dv8tion.jda.api.interactions.commands.DefaultMemberPermissions
 import net.dv8tion.jda.api.interactions.commands.build.CommandData
 import net.dv8tion.jda.api.interactions.commands.build.SlashCommandData
+import net.dv8tion.jda.api.managers.Presence
 import net.dv8tion.jda.api.requests.restaction.CommandListUpdateAction
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -170,15 +175,27 @@ class JdaGlobalCommandRegistrationTest {
     }
 
     @Test
-    fun `Given the runtime becomes ready When listeners are registered Then the routers and the guild purger are present`() {
+    fun `Given a ready runtime When listeners are registered Then all five are present`() {
         val fixture = RegistrationFixture(guildIds = listOf(FIRST_GUILD_ID))
 
         fixture.run()
 
-        assertEquals(4, fixture.listeners.size, "the two routers, the autocomplete router and the purger")
+        assertEquals(
+            6,
+            fixture.listeners.size,
+            "the three routers, the purger, the self voice-state listener and the chat message listener",
+        )
         assertTrue(
             fixture.listeners.any { it is JdaGuildCommandPurger },
             "the late-join purger listener must stay registered",
+        )
+        assertTrue(
+            fixture.listeners.any { it is JdaSelfVoiceStateListener },
+            "the self voice-state listener must stay registered so a self disconnect stops the player",
+        )
+        assertTrue(
+            fixture.listeners.any { it is JdaChatMessageListener },
+            "the chat message listener must stay registered",
         )
     }
 
@@ -239,6 +256,7 @@ class JdaGlobalCommandRegistrationTest {
         val listeners: MutableList<Any> = mutableListOf()
         val globalCommands: MutableList<CommandData> = mutableListOf()
         val guildMocks: MutableList<Guild> = mutableListOf()
+        private val presence: Presence = mockk()
         private val runtime: Runtime = mockk()
         private val config: JdaRuntimeConfig = JdaRuntimeConfig.fromConfig(sharedConfig())
 
@@ -246,6 +264,8 @@ class JdaGlobalCommandRegistrationTest {
             val selfUser: SelfUser = mockk()
             every { selfUser.name } returns "Fixture Bot"
             every { jda.selfUser } returns selfUser
+            every { jda.presence } returns presence
+            every { presence.setPresence(any<OnlineStatus>(), any<Activity>()) } just Runs
             every { jda.addEventListener(*anyVararg()) } answers {
                 invocation.args.forEach { argument ->
                     if (argument is Array<*>) {

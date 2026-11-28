@@ -89,7 +89,7 @@ internal class PlayerMessageCoordinatorFixture(
 
     init {
         every { engine.snapshot() } answers { snapshotValue }
-        coEvery { engine.loadAndPlay(any()) } returns Unit
+        coEvery { engine.loadAndPlayMultiple(any()) } returns Unit
         coEvery { channelPort.setUp(any()) } answers { channelSetup }
         coEvery { voiceTargets.channelName(any()) } returns "General"
         coEvery { viewFactory.createPlayerView(any(), any(), any(), any()) } coAnswers {

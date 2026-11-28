@@ -1,5 +1,6 @@
 package es.wokis.jda
 
+import es.wokis.chat.ChatLinkProcessor
 import es.wokis.commands.disconnect.DisconnectCommandHandler
 import es.wokis.commands.locale.LocaleAutocompleteHandler
 import es.wokis.commands.locale.LocaleCommandHandler
@@ -34,6 +35,7 @@ import es.wokis.commands.sounds.SoundsCommandHandler
 import es.wokis.commands.sounds.SoundsMessageViewFactory
 import es.wokis.commands.tts.TtsCommandHandler
 import es.wokis.domain.locale.GetGuildLocaleUseCase
+import es.wokis.domain.locale.LocaleRepository
 import es.wokis.domain.locale.SetGuildLocaleUseCase
 import es.wokis.domain.model.GuildId
 import es.wokis.jda.command.CollectingCommandRegistrar
@@ -43,6 +45,7 @@ import es.wokis.jda.command.JdaComponentRouter
 import es.wokis.jda.command.JdaGuildCommandPurger
 import es.wokis.jda.command.purgeGuildCommands
 import es.wokis.jda.command.registerGlobalCommands
+import es.wokis.jda.message.JdaChatMessageListener
 import es.wokis.jda.player.JdaDisconnectCommand
 import es.wokis.jda.player.JdaNeutralPlayerCommand
 import es.wokis.jda.player.JdaNextCommand
@@ -50,6 +53,7 @@ import es.wokis.jda.player.JdaPlayCommand
 import es.wokis.jda.player.JdaPlayerActionsPort
 import es.wokis.jda.player.JdaPlayerButtonHandler
 import es.wokis.jda.player.JdaPlayerControlCommand
+import es.wokis.jda.player.JdaPlayerMessagePort
 import es.wokis.jda.player.JdaPlayerRuntime
 import es.wokis.jda.player.JdaPlayerVoiceTargetPort
 import es.wokis.jda.player.JdaQueueCommand
@@ -68,16 +72,21 @@ import es.wokis.jda.player.RADIO_LIST_PAGINATION_IDS
 import es.wokis.jda.player.RADIO_SEARCH_COUNTRY_CODE_PAGINATION_IDS
 import es.wokis.jda.player.RADIO_SEARCH_NAME_PAGINATION_IDS
 import es.wokis.jda.player.SOUNDS_PAGINATION_IDS
+import es.wokis.jda.player.probeKokoroStartup
 import es.wokis.jda.radio.JdaRadioCatalogPort
 import es.wokis.jda.radio.JdkRadioCatalogHttp
 import es.wokis.jda.radio.radioEndpoint
+import es.wokis.jda.voice.JdaSelfVoiceStateListener
 import es.wokis.localization.GuildLocalizationService
 import es.wokis.localization.LocaleMessageKeys
+import es.wokis.player.PlayerMessagePort
 import es.wokis.repositories.locale.LocalJsonLocaleRepository
 import es.wokis.repositories.locale.LocaleJson
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import net.dv8tion.jda.api.JDA
+import net.dv8tion.jda.api.OnlineStatus
+import net.dv8tion.jda.api.entities.Activity
 import net.dv8tion.jda.api.entities.Guild
 import org.slf4j.LoggerFactory
 import kotlin.system.exitProcess
@@ -89,6 +98,10 @@ private const val EXIT_FAILURE = 1
 
 /** Definitions are guild-agnostic; the collecting registrar ignores this placeholder id. */
 private val COMMAND_COLLECTION_GUILD_ID = GuildId(0u)
+
+/** Kord parity: the activity names `Bot.kt` publishes outside and inside debug mode. */
+private const val ONLINE_ACTIVITY = "~bip-bop"
+private const val DEBUG_ACTIVITY = "~debug mode on"
 
 /**
  * Isolated JDA bootstrap.
@@ -121,7 +134,8 @@ fun main() {
 
 /**
  * Runs the runtime with an already validated [config]; a cleanup-step factory failure still runs
- * the production steps and is recorded. Fatal [Error]s and [CancellationException]s are rethrown.
+ * the production steps and is recorded. The Kokoro reachability probe is best-effort and never fails
+ * the boot. Fatal [Error]s and [CancellationException]s are rethrown.
  *
  * @return [EXIT_SUCCESS] only on a normal shutdown with every cleanup step succeeding.
  */
@@ -129,6 +143,7 @@ internal fun runBootstrap(
     config: JdaRuntimeConfig,
     davePreflight: DavePreflight = NativeDavePreflight,
     clientFactory: JdaClientFactory = DefaultJdaClientFactory,
+    kokoroProbe: (String) -> Unit = ::probeKokoroStartup,
     cleanupStepsFactory: (BootstrapCleanupTargets) -> List<BootstrapCleanupStep> =
         ::defaultBootstrapCleanupSteps,
 ): Int {
@@ -138,44 +153,44 @@ internal fun runBootstrap(
     var jda: JDA? = null
     var shutdownHook: Thread? = null
     var playerRuntime: JdaPlayerRuntime? = null
+    var chatMessageListener: JdaChatMessageListener? = null
     var primaryFailure: Throwable? = null
 
     try {
+        kokoroProbe(config.sources.kokoro.baseUrl)
         val client = buildGatewayClient(config, davePreflight, clientFactory)
         jda = client
 
-        playerRuntime = JdaPlayerRuntime(sources = config.sources)
+        // One repository instance for the locale command and the player: `/locale set` must be
+        // visible to player announcements immediately, not after a restart.
+        val localeRepository = LocalJsonLocaleRepository(LocaleJson.json)
+        val localizationService = GuildLocalizationService(GetGuildLocaleUseCase(localeRepository))
+        val runtime = JdaPlayerRuntime(
+            sources = config.sources,
+            localizationService = localizationService,
+        )
+        playerRuntime = runtime
 
         val radioCatalog = JdaRadioCatalogPort(JdkRadioCatalogHttp(radioEndpoint(config.debug)))
-        val commands = buildCommands(client, playerRuntime, radioCatalog)
+        val commands = buildCommands(
+            client = client,
+            playerRuntime = runtime,
+            radioCatalog = radioCatalog,
+            localeRepository = localeRepository,
+            localizationService = localizationService,
+        )
         router = commands.router
         componentRouter = commands.componentRouter
         autocompleteRouter = commands.autocompleteRouter
-        client.addEventListener(commands.router)
-        client.addEventListener(commands.componentRouter)
-        client.addEventListener(commands.autocompleteRouter)
-        client.addEventListener(JdaGuildCommandPurger())
+        chatMessageListener = registerEventListeners(client, commands, runtime)
 
         shutdownHook = Thread({ client.shutdown() }, "jda-shutdown").also {
             Runtime.getRuntime().addShutdownHook(it)
         }
 
         client.awaitReady()
-
-        // One snapshot for the warning, the purge and its count: guilds may join or leave mid-boot.
-        val joinedGuilds = client.guilds.toList()
-        registerCommands(client, commands, joinedGuilds)
-
-        if (joinedGuilds.isEmpty()) {
-            LOG.warn(
-                "JDA ready as {} but the client is not a member of any guild; only the global command set is published",
-                client.selfUser.name,
-            )
-        }
-        LOG.info(
-            "JDA ready as {}; global command set published; intents=[GUILD_VOICE_STATES]",
-            client.selfUser.name,
-        )
+        applyPresence(client, config.debug)
+        publishReadyState(client, commands, config.debug)
 
         client.awaitShutdown()
     } catch (error: Throwable) {
@@ -189,10 +204,71 @@ internal fun runBootstrap(
         autocompleteRouter = autocompleteRouter,
         shutdownHook = shutdownHook,
         playerRuntime = playerRuntime,
+        chatMessageListener = chatMessageListener,
     )
     val cleanupReport = runBootstrapCleanupWithFallback(cleanupStepsFactory, targets)
 
     return finishBootstrap(primaryFailure, cleanupReport)
+}
+
+/**
+ * Registers every gateway listener once, in the order the routers, the purger, the self voice-state
+ * listener and the chat message listener were introduced.
+ *
+ * @return the chat message listener so cleanup can unregister exactly the instance it registered.
+ */
+private fun registerEventListeners(
+    client: JDA,
+    commands: BootstrapCommands,
+    runtime: JdaPlayerRuntime,
+): JdaChatMessageListener {
+    client.addEventListener(commands.router)
+    client.addEventListener(commands.componentRouter)
+    client.addEventListener(commands.autocompleteRouter)
+    client.addEventListener(JdaGuildCommandPurger())
+    client.addEventListener(JdaSelfVoiceStateListener(runtime))
+    return JdaChatMessageListener(ChatLinkProcessor(commands.localizationService)).also {
+        client.addEventListener(it)
+    }
+}
+
+/**
+ * Publishes the command set after the gateway is ready and reports the joined-guild snapshot.
+ *
+ * The snapshot is taken once for the warning, the purge and its count: guilds may join or leave
+ * mid-boot.
+ */
+private fun publishReadyState(client: JDA, commands: BootstrapCommands, debug: Boolean) {
+    val joinedGuilds = client.guilds.toList()
+    registerCommands(client, commands, joinedGuilds)
+
+    if (joinedGuilds.isEmpty()) {
+        LOG.warn(
+            "JDA ready as {} but the client is not a member of any guild; only the global command set is published",
+            client.selfUser.name,
+        )
+    }
+    LOG.info(
+        "JDA ready as {}; presence={}; global command set published; " +
+            "intents=[GUILD_VOICE_STATES, GUILD_MESSAGES, DIRECT_MESSAGES, MESSAGE_CONTENT]",
+        client.selfUser.name,
+        if (debug) "idle" else "online",
+    )
+}
+
+/**
+ * Kord parity for `Bot.getPresence`: Online with `~bip-bop`, Idle with `~debug mode on` when the
+ * shared configuration enables debug. A presence rejection is non-fatal; the session stays up.
+ */
+internal fun applyPresence(client: JDA, debug: Boolean) {
+    try {
+        client.presence.setPresence(
+            if (debug) OnlineStatus.IDLE else OnlineStatus.ONLINE,
+            Activity.playing(if (debug) DEBUG_ACTIVITY else ONLINE_ACTIVITY),
+        )
+    } catch (error: Exception) {
+        LOG.warn("Could not update the bot presence; the session stays connected", error)
+    }
 }
 
 /**
@@ -242,9 +318,9 @@ private fun buildCommands(
     client: JDA,
     playerRuntime: JdaPlayerRuntime,
     radioCatalog: RadioCatalogPort,
+    localeRepository: LocaleRepository,
+    localizationService: GuildLocalizationService,
 ): BootstrapCommands {
-    val localeRepository = LocalJsonLocaleRepository(LocaleJson.json)
-    val localizationService = GuildLocalizationService(GetGuildLocaleUseCase(localeRepository))
     val localeCommand = LocaleCommandHandler(
         setGuildLocaleUseCase = SetGuildLocaleUseCase(localeRepository),
         localizationService = localizationService,
@@ -266,6 +342,7 @@ private fun buildCommands(
     val radioCommand = buildRadioCommand(radioCatalog, actions, radioViewFactory, localizationService)
     val familyCommands = buildFamilyCommands(
         actions = actions,
+        messagePort = JdaPlayerMessagePort(client),
         queueViewFactory = queueViewFactory,
         soundsCatalog = soundsCatalog,
         soundsViewFactory = soundsViewFactory,
@@ -342,6 +419,7 @@ private fun buildRadioCommand(
 
 private fun buildFamilyCommands(
     actions: JdaPlayerActionsPort,
+    messagePort: PlayerMessagePort,
     queueViewFactory: QueueMessageViewFactory,
     soundsCatalog: JdaSoundsCatalogPort,
     soundsViewFactory: SoundsMessageViewFactory,
@@ -353,7 +431,10 @@ private fun buildFamilyCommands(
     JdaQueueCommand(QueueCommandHandler(actions, localizationService, queueViewFactory), localizationService),
     JdaDisconnectCommand(DisconnectCommandHandler(actions, localizationService), localizationService),
     JdaReconnectCommand(ReconnectCommandHandler(actions, localizationService), localizationService),
-    JdaSoundCommand(SoundCommandHandler(actions, soundsCatalog, localizationService), localizationService),
+    JdaSoundCommand(
+        SoundCommandHandler(actions, soundsCatalog, localizationService, messagePort),
+        localizationService,
+    ),
     JdaSoundsCommand(SoundsCommandHandler(soundsCatalog, soundsViewFactory), localizationService),
     JdaTtsCommand(TtsCommandHandler(actions, localizationService), localizationService),
 )

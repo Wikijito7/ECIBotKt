@@ -87,7 +87,7 @@ class PlayerCommandControllerTest {
         val message = fixture.controller.play(context(), "   ")
 
         assertEquals(
-            english(PlayerMessageKeys.ERROR_NO_CONTENT_PROVIDED, PlayerCommandDefinitions.PLAY_OPTION_INPUT),
+            english(PlayerMessageKeys.ERROR_NO_CONTENT_PROVIDED, PlayerCommandDefinitions.PLAY_OPTION_CONTENT),
             message,
         )
         coVerify(exactly = 0) { fixture.voiceTargets.resolve(any()) }

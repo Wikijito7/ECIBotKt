@@ -11,19 +11,27 @@ import es.wokis.player.engine.config.PlayerSourcesConfig
 import es.wokis.player.message.PlayerMessageViewFactory
 import es.wokis.repositories.locale.LocalJsonLocaleRepository
 import es.wokis.repositories.locale.LocaleJson
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import net.dv8tion.jda.api.entities.Guild
 import net.dv8tion.jda.api.entities.channel.concrete.VoiceChannel
+import org.slf4j.LoggerFactory
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+
+private val LOG = LoggerFactory.getLogger(JdaPlayerRuntime::class.java)
 
 /**
  * Manual composition root for the isolated JDA player: one lazily created [PlayerEngine], one
  * long-lived [JdaGuildPlayerVoiceAdapter] and one [PlayerMessageCoordinator] per guild.
+ *
+ * Production passes the same [GuildLocalizationService] instance the command layer uses, so
+ * `/locale set` is visible to player announcements without a restart.
  */
 internal class JdaPlayerRuntime(
     private val sources: PlayerSourcesConfig = PlayerSourcesConfig(),
@@ -96,6 +104,35 @@ internal class JdaPlayerRuntime(
 
     suspend fun disconnect(guild: Guild) {
         adapters[guild.idLong]?.disconnect()
+    }
+
+    /**
+     * Kord parity for the bot's own `VoiceStateUpdateEvent`: leaving voice (or being moved out of
+     * the channel) stops the engine, which clears the track and queue and publishes `Stopped`, so
+     * the coordinator refreshes the player embed. Failures stay scoped to this guild.
+     */
+    fun handleSelfVoiceDisconnected(guild: Guild) {
+        val guildId = guild.idLong
+        val engine = engines[guildId] ?: return
+        val adapter = adapters[guildId]
+        // Kord parity: an explicit reconnect leaves voice on purpose; it must not stop the engine.
+        if (adapter?.isReconnecting == true) return
+        scope.launch {
+            try {
+                engine.stop()
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                LOG.warn("Could not stop the player after the bot left voice in guild {}", guildId, error)
+            }
+            try {
+                adapter?.disconnect()
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                LOG.warn("Could not disconnect the player voice session in guild {}", guildId, error)
+            }
+        }
     }
 
     /** Full teardown: awaits adapters, then closes engines and the manager exactly once. */

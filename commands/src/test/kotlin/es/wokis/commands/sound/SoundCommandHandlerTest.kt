@@ -2,6 +2,7 @@ package es.wokis.commands.sound
 
 import es.wokis.commands.neutral.CommandResponse
 import es.wokis.commands.player.AudioContentActionsPort
+import es.wokis.commands.player.CHANNEL_ID
 import es.wokis.commands.player.PlayerCommandDefinitions
 import es.wokis.commands.player.PlayerLocalizationFixture
 import es.wokis.commands.player.commandContext
@@ -9,6 +10,8 @@ import es.wokis.commands.player.playerActor
 import es.wokis.commands.player.strictResponder
 import es.wokis.domain.locale.LocaleCode
 import es.wokis.localization.PlayerMessageKeys
+import es.wokis.player.PlayerMessageId
+import es.wokis.player.PlayerMessagePort
 import io.mockk.coEvery
 import io.mockk.coJustRun
 import io.mockk.coVerify
@@ -22,8 +25,9 @@ class SoundCommandHandlerTest {
 
     private val actions: AudioContentActionsPort = mockk()
     private val soundsCatalog: SoundsCatalogPort = mockk()
+    private val messagePort: PlayerMessagePort = mockk()
     private val localization = PlayerLocalizationFixture()
-    private val handler = SoundCommandHandler(actions, soundsCatalog, localization.service)
+    private val handler = SoundCommandHandler(actions, soundsCatalog, localization.service, messagePort)
 
     @Test
     fun `Given the sound handler When inspected Then it owns Kord's command name`() {
@@ -78,16 +82,31 @@ class SoundCommandHandlerTest {
     }
 
     @Test
-    fun `Given an unknown sound When sound runs Then reply no matches and never play`() = runTest {
+    fun `Given an unknown sound When sound runs Then acknowledge searching send no matches and never play`() = runTest {
         val responder = strictResponder()
+        val noMatches = localization.englishFormat(PlayerMessageKeys.NO_MATCHES, "rain")
+        val sentChannels = mutableListOf<Long>()
+        val sentTexts = mutableListOf<String>()
         coEvery { actions.isVoiceAvailable(playerActor()) } returns true
         coEvery { soundsCatalog.soundExists("rain") } returns false
+        coEvery { messagePort.send(any(), any<String>()) } coAnswers {
+            sentChannels += firstArg<Long>()
+            sentTexts += secondArg<String>()
+            PlayerMessageId(1uL)
+        }
 
         handler.handle(commandContext(options = soundOptions("rain")), responder)
 
         coVerify(exactly = 1) {
-            responder.respond(CommandResponse(localization.englishFormat(PlayerMessageKeys.NO_MATCHES, "rain")))
+            responder.respond(CommandResponse(localization.english(PlayerMessageKeys.SEARCHING_SONG)))
         }
+        coVerify(exactly = 1) { messagePort.send(any(), noMatches) }
+        coVerifyOrder {
+            responder.respond(CommandResponse(localization.english(PlayerMessageKeys.SEARCHING_SONG)))
+            messagePort.send(any(), noMatches)
+        }
+        assertEquals(listOf(CHANNEL_ID), sentChannels, "the miss must land in the invoking channel")
+        assertEquals(listOf(noMatches), sentTexts)
         coVerify(exactly = 0) { actions.playSound(any(), any()) }
     }
 
