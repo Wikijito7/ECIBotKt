@@ -5,6 +5,7 @@ import com.github.topi314.lavasrc.ytdlp.YtdlpAudioSourceManager
 import dev.lavalink.youtube.YoutubeAudioSourceManager
 import dev.lavalink.youtube.cipher.RemoteCipherManager
 import dev.lavalink.youtube.clients.MusicWithThumbnail
+import dev.lavalink.youtube.clients.Tv
 import dev.lavalink.youtube.clients.TvHtml5SimplyWithThumbnail
 import dev.lavalink.youtube.clients.WebWithThumbnail
 import es.wokis.player.engine.config.DeezerSourceConfig
@@ -62,7 +63,7 @@ class PlayerSourceConfigurationTest {
     }
 
     @Test
-    fun `Given YouTube enabled When the source graph is built Then the client chain is TV Simply, Web and Music in order`() {
+    fun `Given YouTube enabled When the source graph is built Then the client chain is TV, TV Simply, Web and Music in order`() {
         // Given
         val manager = LavaAudioPlayerManagers.create(
             PlayerSourcesConfig(youtube = YoutubeSourceConfig(enabled = true)),
@@ -73,15 +74,38 @@ class PlayerSourceConfigurationTest {
             val youtube = manager.sourceManagers.filterIsInstance<YoutubeAudioSourceManager>().single()
 
             // Then
-            assertNotNull(youtube.getClient(TvHtml5SimplyWithThumbnail::class.java))
+            assertNotNull(youtube.getClient(Tv::class.java))
             assertEquals(
                 listOf(
+                    Tv::class.java,
                     TvHtml5SimplyWithThumbnail::class.java,
                     WebWithThumbnail::class.java,
                     MusicWithThumbnail::class.java,
                 ),
                 youtube.clients.map { it.javaClass },
             )
+        } finally {
+            manager.shutdown()
+        }
+    }
+
+    @Test
+    fun `Given YouTube enabled When the source graph is built Then the leading TV client is playback only and OAuth capable`() {
+        // Given
+        val manager = LavaAudioPlayerManagers.create(
+            PlayerSourcesConfig(youtube = YoutubeSourceConfig(enabled = true)),
+        )
+
+        try {
+            // When
+            val youtube = manager.sourceManagers.filterIsInstance<YoutubeAudioSourceManager>().single()
+            val tv = assertNotNull(youtube.getClient(Tv::class.java))
+
+            // Then
+            // OAuth is what unlocks stream resolution; handling requests is left to the clients below,
+            // so TV must never win metadata or search resolution.
+            assertTrue(tv.supportsOAuth())
+            assertFalse(tv.canHandleRequest(YOUTUBE_VIDEO_ID))
         } finally {
             manager.shutdown()
         }
@@ -158,23 +182,13 @@ class PlayerSourceConfigurationTest {
     }
 
     @Test
-    fun `Given YouTube with an OAuth token When the source graph is built Then the token reaches the handler unchanged`() {
-        // A non-empty token makes the v2 provider refresh it against YouTube while the graph is built,
-        // so the propagation is pinned with a token that needs no network round trip: without
-        // `useOauth2` the handler keeps a null refresh token instead of the configured value.
-        val manager = LavaAudioPlayerManagers.create(
-            PlayerSourcesConfig(youtube = YoutubeSourceConfig(enabled = true, oauth2Token = "")),
-        )
+    fun `Given YouTube with a blank OAuth token When the source graph is built Then no refresh token is installed`() {
+        assertBlankTokenIsSkipped(oauth2Token = BLANK_OAUTH_TOKEN)
+    }
 
-        try {
-            // When
-            val youtube = manager.sourceManagers.filterIsInstance<YoutubeAudioSourceManager>().single()
-
-            // Then
-            assertEquals("", youtube.getOauth2RefreshToken())
-        } finally {
-            manager.shutdown()
-        }
+    @Test
+    fun `Given YouTube with a whitespace only OAuth token When the source graph is built Then no refresh token is installed`() {
+        assertBlankTokenIsSkipped(oauth2Token = WHITESPACE_OAUTH_TOKEN)
     }
 
     @Test
@@ -302,6 +316,29 @@ class PlayerSourceConfigurationTest {
         }
     }
 
+    /**
+     * A non-blank token would make the v2 provider refresh it against YouTube while the graph is
+     * built, so the wiring is pinned through the skip path only: blank tokens must leave the handler
+     * without a refresh token, which is what keeps an OAuth-less configuration offline.
+     */
+    private fun assertBlankTokenIsSkipped(oauth2Token: String) {
+        // Given
+        val manager = LavaAudioPlayerManagers.create(
+            PlayerSourcesConfig(youtube = YoutubeSourceConfig(enabled = true, oauth2Token = oauth2Token)),
+        )
+
+        try {
+            // When
+            val youtube = manager.sourceManagers.filterIsInstance<YoutubeAudioSourceManager>().single()
+
+            // Then
+            assertNotNull(youtube.getOauth2Handler())
+            assertNull(youtube.getOauth2RefreshToken())
+        } finally {
+            manager.shutdown()
+        }
+    }
+
     private fun everyProviderSources(): PlayerSourcesConfig = PlayerSourcesConfig(
         youtube = YoutubeSourceConfig(enabled = true),
         deezer = DeezerSourceConfig(enabled = true, masterDecryptionKey = "key", arlToken = "token"),
@@ -322,6 +359,9 @@ class PlayerSourceConfigurationTest {
 
     private companion object {
         const val PREFER_PARTNER_API_FIELD = "preferPartnerApi"
+        const val YOUTUBE_VIDEO_ID = "dQw4w9WgXcQ"
+        const val BLANK_OAUTH_TOKEN = ""
+        const val WHITESPACE_OAUTH_TOKEN = " \t\n "
 
         // Mirrors the pinned yt-dlp arguments in LavaAudioPlayerManagers: the same array is used for
         // load and playback, and it carries the no-PO-token clients that produced playable streams.

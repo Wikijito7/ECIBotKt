@@ -12,6 +12,7 @@ import com.sedmelluq.discord.lavaplayer.source.AudioSourceManagers
 import dev.lavalink.youtube.YoutubeAudioSourceManager
 import dev.lavalink.youtube.YoutubeSourceOptions
 import dev.lavalink.youtube.clients.MusicWithThumbnail
+import dev.lavalink.youtube.clients.Tv
 import dev.lavalink.youtube.clients.TvHtml5SimplyWithThumbnail
 import dev.lavalink.youtube.clients.Web
 import dev.lavalink.youtube.clients.WebWithThumbnail
@@ -72,8 +73,8 @@ internal object LavaAudioPlayerManagers {
         if (config.youtube.enabled) {
             // Registered before the v2 YouTube provider so the shared `ytsearch:` prefix resolves
             // through yt-dlp instead of the fragile YouTube clients. The v2 provider (with its
-            // OAuth, remote cipher and TV Simply client chain) stays registered as the in-process
-            // counterpart and remains in charge whenever yt-dlp yields no item.
+            // OAuth, remote cipher and Tv + TV Simply + Web + Music client chain) stays registered
+            // as the in-process counterpart and remains in charge whenever yt-dlp yields no item.
             this.registerSourceManager(
                 YtdlpAudioSourceManager(
                     YTDLP_PATH,
@@ -98,12 +99,20 @@ internal object LavaAudioPlayerManagers {
             this.registerSourceManager(
                 YoutubeAudioSourceManager(
                     youtubeOptions,
+                    // Tv first: playback-only (canHandleRequest == false) but supportsOAuth ==
+                    // true, so the app token covers stream resolution without touching
+                    // metadata or search, which keep flowing through the clients below.
+                    Tv(),
                     TvHtml5SimplyWithThumbnail(),
                     WebWithThumbnail(),
                     MusicWithThumbnail()
                 ).apply {
                     setPlaylistPageCount(Integer.MAX_VALUE)
-                    useOauth2(config.youtube.oauth2Token, true)
+                    // Only install OAuth when a token is configured; a blank token would just
+                    // reset the handler state.
+                    config.youtube.oauth2Token
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { useOauth2(it, true) }
                     Web.setPoTokenAndVisitorData(
                         config.youtube.poToken,
                         config.youtube.visitorData
