@@ -52,7 +52,7 @@ class RadioSearchCommandHandlerTest {
             val view = responder.views.single()
             val embed = requireNotNull(view.embed)
             assertEquals(localization.english(RadioMessageKeys.RADIO_LIST_EMBED_TITLE), embed.title)
-            assertEquals(3, embed.fields.size)
+            assertEquals(2, embed.fields.size)
             assertEquals(localization.englishFormat(PlayerMessageKeys.PAGINATED_EMBED_FOOTER, 1, 2), embed.footer)
             val buttons = view.rows.single().buttons
             assertEquals(

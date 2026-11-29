@@ -1,8 +1,12 @@
 package es.wokis.player.engine
 
 import com.github.topi314.lavasrc.spotify.SpotifySourceManager
+import com.github.topi314.lavasrc.ytdlp.YtdlpAudioSourceManager
 import dev.lavalink.youtube.YoutubeAudioSourceManager
+import dev.lavalink.youtube.cipher.RemoteCipherManager
+import dev.lavalink.youtube.clients.MusicWithThumbnail
 import dev.lavalink.youtube.clients.TvHtml5SimplyWithThumbnail
+import dev.lavalink.youtube.clients.WebWithThumbnail
 import es.wokis.player.engine.config.DeezerSourceConfig
 import es.wokis.player.engine.config.KokoroSourceConfig
 import es.wokis.player.engine.config.PlayerSourcesConfig
@@ -11,9 +15,12 @@ import es.wokis.player.engine.config.TidalSourceConfig
 import es.wokis.player.engine.config.YoutubeSourceConfig
 import es.wokis.player.engine.source.LavaAudioPlayerManagers
 import org.junit.jupiter.api.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PlayerSourceConfigurationTest {
@@ -55,7 +62,7 @@ class PlayerSourceConfigurationTest {
     }
 
     @Test
-    fun `Given YouTube enabled When the source graph is built Then the TV client is TvHtml5SimplyWithThumbnail`() {
+    fun `Given YouTube enabled When the source graph is built Then the client chain is TV Simply, Web and Music in order`() {
         // Given
         val manager = LavaAudioPlayerManagers.create(
             PlayerSourcesConfig(youtube = YoutubeSourceConfig(enabled = true)),
@@ -67,7 +74,151 @@ class PlayerSourceConfigurationTest {
 
             // Then
             assertNotNull(youtube.getClient(TvHtml5SimplyWithThumbnail::class.java))
-            assertIs<TvHtml5SimplyWithThumbnail>(youtube.clients.first())
+            assertEquals(
+                listOf(
+                    TvHtml5SimplyWithThumbnail::class.java,
+                    WebWithThumbnail::class.java,
+                    MusicWithThumbnail::class.java,
+                ),
+                youtube.clients.map { it.javaClass },
+            )
+        } finally {
+            manager.shutdown()
+        }
+    }
+
+    @Test
+    fun `Given YouTube enabled When the source graph is built Then yt-dlp is registered once and right before the v2 provider`() {
+        // Given
+        val manager = LavaAudioPlayerManagers.create(
+            PlayerSourcesConfig(youtube = YoutubeSourceConfig(enabled = true)),
+        )
+
+        try {
+            // When
+            val sources = manager.sourceManagers
+            val ytdlp = sources.filterIsInstance<YtdlpAudioSourceManager>().single()
+            val youtube = sources.filterIsInstance<YoutubeAudioSourceManager>().single()
+
+            // Then
+            assertEquals(sources.indexOf(ytdlp) + 1, sources.indexOf(youtube))
+        } finally {
+            manager.shutdown()
+        }
+    }
+
+    @Test
+    fun `Given YouTube enabled When the source graph is built Then yt-dlp gets the pinned path, limits and args`() {
+        // Given
+        val manager = LavaAudioPlayerManagers.create(
+            PlayerSourcesConfig(youtube = YoutubeSourceConfig(enabled = true)),
+        )
+
+        try {
+            // When
+            val ytdlp = manager.sourceManagers.filterIsInstance<YtdlpAudioSourceManager>().single()
+
+            // Then
+            assertEquals("yt-dlp", ytdlp.path)
+            assertEquals(10, ytdlp.searchLimit)
+            assertEquals(25, ytdlp.mixPlaylistLoadLimit)
+            assertEquals(1000, ytdlp.playlistLoadLimit)
+            assertContentEquals(EXPECTED_YTDLP_ARGS, ytdlp.customLoadArgs)
+            assertContentEquals(EXPECTED_YTDLP_ARGS, ytdlp.customPlaybackArgs)
+        } finally {
+            manager.shutdown()
+        }
+    }
+
+    @Test
+    fun `Given the yt-dlp provider When reading its search prefix Then it is the shared ytsearch prefix`() {
+        // Both providers answer to the same prefix, so the registration order in LavaAudioPlayerManagers
+        // is what makes the queue resolve searches through yt-dlp instead of the fragile clients.
+        assertEquals("ytsearch:", YtdlpAudioSourceManager.SEARCH_PREFIX)
+        assertEquals(YoutubeAudioSourceManager.SEARCH_PREFIX, YtdlpAudioSourceManager.SEARCH_PREFIX)
+    }
+
+    @Test
+    fun `Given YouTube without OAuth When the source graph is built Then no refresh token is installed`() {
+        // Given
+        val manager = LavaAudioPlayerManagers.create(
+            PlayerSourcesConfig(youtube = YoutubeSourceConfig(enabled = true)),
+        )
+
+        try {
+            // When
+            val youtube = manager.sourceManagers.filterIsInstance<YoutubeAudioSourceManager>().single()
+
+            // Then
+            assertNotNull(youtube.getOauth2Handler())
+            assertNull(youtube.getOauth2RefreshToken())
+        } finally {
+            manager.shutdown()
+        }
+    }
+
+    @Test
+    fun `Given YouTube with an OAuth token When the source graph is built Then the token reaches the handler unchanged`() {
+        // A non-empty token makes the v2 provider refresh it against YouTube while the graph is built,
+        // so the propagation is pinned with a token that needs no network round trip: without
+        // `useOauth2` the handler keeps a null refresh token instead of the configured value.
+        val manager = LavaAudioPlayerManagers.create(
+            PlayerSourcesConfig(youtube = YoutubeSourceConfig(enabled = true, oauth2Token = "")),
+        )
+
+        try {
+            // When
+            val youtube = manager.sourceManagers.filterIsInstance<YoutubeAudioSourceManager>().single()
+
+            // Then
+            assertEquals("", youtube.getOauth2RefreshToken())
+        } finally {
+            manager.shutdown()
+        }
+    }
+
+    @Test
+    fun `Given a remote cipher configured When the source graph is built Then the v2 provider keeps using it`() {
+        // Given
+        val manager = LavaAudioPlayerManagers.create(
+            PlayerSourcesConfig(
+                youtube = YoutubeSourceConfig(
+                    enabled = true,
+                    remoteCipherUrl = "https://cipher.example/api",
+                    remoteCipherPassword = "secret",
+                ),
+            ),
+        )
+
+        try {
+            // When
+            val youtube = manager.sourceManagers.filterIsInstance<YoutubeAudioSourceManager>().single()
+
+            // Then
+            val remoteCipher = assertIs<RemoteCipherManager>(youtube.getRemoteCipherManager())
+            assertEquals("https://cipher.example/api", remoteCipher.remoteUrl)
+        } finally {
+            manager.shutdown()
+        }
+    }
+
+    @Test
+    fun `Given YouTube disabled but every other provider enabled When the source graph is built Then yt-dlp is absent`() {
+        // Given
+        val manager = LavaAudioPlayerManagers.create(
+            PlayerSourcesConfig(
+                deezer = DeezerSourceConfig(enabled = true, masterDecryptionKey = "key", arlToken = "token"),
+                spotify = SpotifySourceConfig(enabled = true, clientId = "id", clientSecret = "secret"),
+            ),
+        )
+
+        try {
+            // When
+            val sources = manager.sourceManagers
+
+            // Then
+            assertTrue(sources.none { it is YtdlpAudioSourceManager })
+            assertTrue(sources.none { it is YoutubeAudioSourceManager })
         } finally {
             manager.shutdown()
         }
@@ -171,5 +322,17 @@ class PlayerSourceConfigurationTest {
 
     private companion object {
         const val PREFER_PARTNER_API_FIELD = "preferPartnerApi"
+
+        // Mirrors the pinned yt-dlp arguments in LavaAudioPlayerManagers: the same array is used for
+        // load and playback, and it carries the no-PO-token clients that produced playable streams.
+        val EXPECTED_YTDLP_ARGS = arrayOf(
+            "-q",
+            "--no-warnings",
+            "-f",
+            "bestaudio",
+            "-J",
+            "--extractor-args",
+            "youtube:player_client=tv_samsung,visionos,web_embedded",
+        )
     }
 }

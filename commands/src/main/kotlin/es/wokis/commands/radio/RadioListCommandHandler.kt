@@ -8,7 +8,7 @@ import es.wokis.message.ComponentId
 
 /**
  * Neutral `/radio list`, mirroring Kord's `RadioListCommand`: the first page of the full station
- * catalog as a three-column paginated embed. A failed lookup renders the empty first page Kord
+ * catalog as a two-column paginated embed. A failed lookup renders the empty first page Kord
  * renders when `RemoteResponse.data` is null.
  */
 class RadioListCommandHandler(

@@ -27,9 +27,9 @@ private const val UNKNOWN_COUNTRY_FLAG = "❓"
 /**
  * Builds the neutral radio views, mirroring Kord's paginated embed helpers.
  *
- * `/radio list` and both searches share one layout (three inline name columns, page footer and
- * previous/next buttons). `/radio countrycodes` keeps Kord's flag fields and additionally emits the
- * pagination buttons the accepted paired routing fix requires.
+ * `/radio list` and both searches share one layout (two inline name columns, each one block of
+ * names, page footer and previous/next buttons). `/radio countrycodes` keeps Kord's flag fields and
+ * additionally emits the pagination buttons the accepted paired routing fix requires.
  */
 class RadioMessageViewFactory(
     private val localizationService: GuildLocalizationService,
@@ -50,7 +50,7 @@ class RadioMessageViewFactory(
                 fields = if (columns.isEmpty()) {
                     emptyList()
                 } else {
-                    (0 until RADIO_LIST_COLUMNS).map { index ->
+                    List(RADIO_LIST_COLUMNS) { index ->
                         EmbedFieldView(
                             name = BLANK_FIELD_VALUE,
                             value = columns.getOrNull(index).orEmpty().ifEmpty { BLANK_FIELD_VALUE },
