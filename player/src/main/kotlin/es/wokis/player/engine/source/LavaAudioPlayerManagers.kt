@@ -38,12 +38,12 @@ internal object LavaAudioPlayerManagers {
     private const val YTDLP_PLAYLIST_LOAD_LIMIT = 1000
 
     /**
-     * `tv_samsung`, `visionos` and `web_embedded` are the TV/embedded clients that returned
-     * playable streams in the yt-dlp server test without a PO token. `web_embedded` keeps the
-     * embedded fallback first-class, while the TV clients cover the same clients the v2 provider
-     * already relies on, so the subprocess and the in-process provider stay behaviourally close.
+     * `visionos` only: it serves the whole file, accepts unranged requests, needs no GVS PO token
+     * and reports `REQUIRE_JS_PLAYER = False`. The TVHTML5 clients (`tv_samsung`, `web_embedded`)
+     * hand out URLs bound to the yt-dlp user agent, which the Java HTTP stack does not send, so
+     * playback ends in a 403.
      */
-    private const val YTDLP_EXTRACTOR_ARGS = "youtube:player_client=tv_samsung,visionos,web_embedded"
+    private const val YTDLP_EXTRACTOR_ARGS = "youtube:player_client=visionos"
 
     // yt-dlp needs the format selected at load time so the returned JSON already contains a
     // resolved stream URL; the same arg set is also required for playback URL resolution.
