@@ -7,6 +7,7 @@ import es.wokis.message.ComponentId
 import es.wokis.message.EmbedFieldView
 import es.wokis.message.EmbedView
 import es.wokis.message.MessageView
+import es.wokis.message.ModalView
 import net.dv8tion.jda.api.components.actionrow.ActionRow
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -182,6 +183,84 @@ class JdaMessageViewMapperTest {
     }
 
     @Test
+    fun `Given a single five-button pagination row When mapped to create data Then one action row keeps every id and payload`() {
+        val view = MessageView(
+            embed = EmbedView(title = "Radio"),
+            rows = listOf(
+                ActionRowView(
+                    buttons = listOf(
+                        paginationButton(ComponentId.RADIO_LIST_FIRST, "1", disabled = true),
+                        paginationButton(ComponentId.RADIO_LIST_PREVIOUS, "1", disabled = true),
+                        paginationButton(ComponentId.RADIO_LIST_GOTO, "3"),
+                        paginationButton(ComponentId.RADIO_LIST_NEXT, "1"),
+                        paginationButton(ComponentId.RADIO_LIST_LAST, "3"),
+                    ),
+                ),
+            ),
+        )
+
+        val data = JdaMessageViewMapper.toCreateData(view)
+
+        assertEquals(1, data.components.size, "a paginated page renders one row; the indicator row is gone")
+        val row = data.components.single() as ActionRow
+        assertEquals(
+            listOf(
+                "radio_list_first::1",
+                "radio_list_previous::1",
+                "radio_list_goto::3",
+                "radio_list_next::1",
+                "radio_list_last::3",
+            ),
+            row.buttons.map { it.customId },
+        )
+        assertEquals(listOf(true, true, false, false, false), row.buttons.map { it.isDisabled })
+        assertFalse(row.buttons[2].isDisabled, "the go-to button is the one live jump control")
+    }
+
+    @Test
+    fun `Given a single search pagination row When mapped to edit data Then the query survives on every control`() {
+        val view = MessageView(
+            embed = EmbedView(title = "Radio search"),
+            rows = listOf(
+                ActionRowView(
+                    buttons = listOf(
+                        paginationButton(ComponentId.RADIO_SEARCH_NAME_FIRST, "1::rock"),
+                        paginationButton(ComponentId.RADIO_SEARCH_NAME_PREVIOUS, "1::rock"),
+                        paginationButton(ComponentId.RADIO_SEARCH_NAME_GOTO, "12::rock"),
+                        paginationButton(ComponentId.RADIO_SEARCH_NAME_NEXT, "1::rock"),
+                        paginationButton(ComponentId.RADIO_SEARCH_NAME_LAST, "12::rock"),
+                    ),
+                ),
+            ),
+        )
+
+        val data = JdaMessageViewMapper.toEditData(view)
+
+        assertEquals(1, data.components.size, "a single row stays a single row when editing")
+        val row = data.components.single() as ActionRow
+        assertEquals(
+            listOf(
+                "radio_search_name_first::1::rock",
+                "radio_search_name_previous::1::rock",
+                "radio_search_name_goto::12::rock",
+                "radio_search_name_next::1::rock",
+                "radio_search_name_last::12::rock",
+            ),
+            row.buttons.map { it.customId },
+        )
+        assertEquals(
+            listOf(
+                ComponentId.RADIO_SEARCH_NAME_FIRST,
+                ComponentId.RADIO_SEARCH_NAME_PREVIOUS,
+                ComponentId.RADIO_SEARCH_NAME_GOTO,
+                ComponentId.RADIO_SEARCH_NAME_NEXT,
+                ComponentId.RADIO_SEARCH_NAME_LAST,
+            ),
+            row.buttons.map { button -> ComponentId.fromCustomId(requireNotNull(button.customId)) },
+        )
+    }
+
+    @Test
     fun `Given an empty content string When mapped with other parts Then no text is emitted`() {
         val embedView = MessageView(content = "", embed = EmbedView(title = "Queue"))
         val rowView = MessageView(
@@ -210,10 +289,88 @@ class JdaMessageViewMapperTest {
         assertTrue(data.components.isEmpty())
     }
 
+    @Test
+    fun `Given a modal view with a payload When mapped Then the modal id carries the state suffix`() {
+        val view = ModalView(
+            componentId = ComponentId.RADIO_LIST_GOTO,
+            title = "Go to page",
+            label = "Page",
+            placeholder = "1-5",
+            maxLength = 4,
+            payload = "5",
+        )
+
+        val modal = JdaMessageViewMapper.toModal(view)
+
+        assertEquals("radio_list_goto::5", modal.id)
+        assertEquals(ComponentId.RADIO_LIST_GOTO, ComponentId.fromCustomId(modal.id))
+        assertEquals("5", ComponentId.payloadFrom(modal.id))
+        assertEquals("Go to page", modal.title)
+    }
+
+    @Test
+    fun `Given a modal view whose payload carries a query When mapped Then the nested state survives`() {
+        val view = ModalView(
+            componentId = ComponentId.RADIO_SEARCH_NAME_GOTO,
+            title = "Go to page",
+            label = "Page",
+            placeholder = "1-12",
+            maxLength = 5,
+            payload = "12::rock",
+        )
+
+        val modal = JdaMessageViewMapper.toModal(view)
+
+        assertEquals("radio_search_name_goto::12::rock", modal.id)
+        assertEquals(ComponentId.RADIO_SEARCH_NAME_GOTO, ComponentId.fromCustomId(modal.id))
+        assertEquals("12::rock", ComponentId.payloadFrom(modal.id))
+    }
+
+    @Test
+    fun `Given a modal view without a payload When mapped Then the modal id stays bare`() {
+        val modal = JdaMessageViewMapper.toModal(modalView(payload = null))
+
+        assertEquals("radio_list_goto", modal.id)
+        assertNull(ComponentId.payloadFrom(modal.id))
+    }
+
+    @Test
+    fun `Given a modal view When mapped Then it carries one label around one required text input`() {
+        val modal = JdaMessageViewMapper.toModal(modalView(payload = "5"))
+
+        val label = modal.components.single().asLabel()
+        val input = label.child.asTextInput()
+        assertEquals("Page", label.label)
+        assertEquals(ModalView.INPUT_ID, input.customId)
+        assertEquals("1-5", input.placeHolder)
+        assertEquals(4, input.maxLength)
+        assertTrue(input.isRequired)
+    }
+
+    private fun modalView(payload: String?): ModalView = ModalView(
+        componentId = ComponentId.RADIO_LIST_GOTO,
+        title = "Go to page",
+        label = "Page",
+        placeholder = "1-5",
+        maxLength = 4,
+        payload = payload,
+    )
+
     private fun button(componentId: ComponentId, style: ButtonStyle): ButtonView = ButtonView(
         componentId = componentId,
         label = componentId.value.split('_').last().replaceFirstChar(Char::uppercase),
         style = style,
+    )
+
+    private fun paginationButton(
+        componentId: ComponentId,
+        payload: String,
+        disabled: Boolean = false,
+    ): ButtonView = ButtonView(
+        componentId = componentId,
+        label = componentId.value,
+        payload = payload,
+        disabled = disabled,
     )
 
     private companion object {

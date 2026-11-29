@@ -47,9 +47,12 @@ class RadioListPaginationHandlerTest {
             val view = editedView(responder)
             assertEquals(localization.englishFormat(PlayerMessageKeys.PAGINATED_EMBED_FOOTER, 2, 2), view.embed?.footer)
             val buttons = view.rows.single().buttons
+            assertEquals(listOf("1", "2", "2", "2", "2"), buttons.map(ButtonView::payload))
             assertFalse(buttons[0].disabled)
-            assertTrue(buttons[1].disabled)
-            assertEquals(listOf("2", "2"), buttons.map(ButtonView::payload))
+            assertFalse(buttons[1].disabled)
+            assertFalse(buttons[2].disabled)
+            assertTrue(buttons[3].disabled, "the last page disables the next arrow")
+            assertTrue(buttons[4].disabled, "the last page disables the last jump")
         }
 
     @Test
@@ -63,7 +66,9 @@ class RadioListPaginationHandlerTest {
             coVerify(exactly = 1) { catalog.stationPage(1) }
             val view = editedView(responder)
             assertEquals(localization.englishFormat(PlayerMessageKeys.PAGINATED_EMBED_FOOTER, 1, 2), view.embed?.footer)
-            assertTrue(view.rows.single().buttons[0].disabled)
+            val buttons = view.rows.single().buttons
+            assertTrue(buttons[0].disabled)
+            assertTrue(buttons[1].disabled)
         }
 
     @Test
@@ -87,7 +92,7 @@ class RadioListPaginationHandlerTest {
         previousHandler().handle(radioComponentContext(ComponentId.RADIO_LIST_PREVIOUS, payload = "1"), responder)
 
         coVerify(exactly = 1) { catalog.stationPage(1) }
-        assertTrue(editedView(responder).rows.single().buttons[0].disabled)
+        assertTrue(editedView(responder).rows.single().buttons[1].disabled)
     }
 
     @Test

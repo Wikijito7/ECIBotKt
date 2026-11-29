@@ -10,8 +10,9 @@ import es.wokis.message.ComponentId
  * `RADIO_COUNTRYCODES_PREVIOUS` fix.
  *
  * Kord declares both ids and never emits or routes them; this handler pages the country-code list
- * one page in the clicked direction, clamped inside the page bounds. A failed lookup acknowledges
- * the click without editing.
+ * one page in the clicked direction, clamped inside the page bounds. A failed or empty lookup
+ * renders a public error after the acknowledging defer instead of leaving the interaction spinning
+ * forever, mirroring the go-to submission lane.
  */
 class RadioCountryCodesPaginationHandler(
     override val id: ComponentId,
@@ -19,21 +20,33 @@ class RadioCountryCodesPaginationHandler(
     private val viewFactory: RadioMessageViewFactory,
 ) : ComponentHandler {
 
-    private val forward: Boolean = id == ComponentId.RADIO_COUNTRYCODES_NEXT
+    private val pageSet: RadioPageSet = RadioPageSet.COUNTRY_CODES
+    private val forward: Boolean = id == pageSet.next
 
     init {
-        require(
-            id == ComponentId.RADIO_COUNTRYCODES_PREVIOUS || id == ComponentId.RADIO_COUNTRYCODES_NEXT,
-        ) {
+        require(id in pageSet.paginationIds) {
             "Radio country-code pagination handles only the country-code previous/next ids"
         }
     }
 
     override suspend fun handle(context: ComponentContext, responder: ComponentResponder) {
         responder.deferEdit()
-        val countryCodes = catalog.countryCodes() ?: return
+        val countryCodes = catalog.countryCodes()
+        if (countryCodes == null) {
+            responder.edit(viewFactory.createGotoLookupError(context.guildId, context.guildLocale))
+            return
+        }
         val pages = radioCountryCodePages(countryCodes)
-        if (pages.isEmpty()) return
+        if (pages.isEmpty()) {
+            responder.edit(
+                viewFactory.createGotoOutOfRange(
+                    FIRST_RADIO_PAGE,
+                    context.guildId,
+                    context.guildLocale,
+                ),
+            )
+            return
+        }
         val page = adjacentRadioPage(radioPageFromPayload(context.payload), forward)
             .coerceAtMost(pages.size)
         responder.edit(

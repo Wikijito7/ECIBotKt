@@ -1,6 +1,7 @@
 package es.wokis.commands.radio
 
 import es.wokis.localization.PlayerMessageKeys
+import es.wokis.localization.RadioPaginationMessageKeys
 import es.wokis.message.ButtonView
 import es.wokis.message.ComponentId
 import io.mockk.coEvery
@@ -60,12 +61,22 @@ class RadioSearchPaginationHandlerTest {
         assertEquals(localization.englishFormat(PlayerMessageKeys.PAGINATED_EMBED_FOOTER, 2, 2), view.embed?.footer)
         val buttons = view.rows.single().buttons
         assertEquals(
-            listOf(ComponentId.RADIO_SEARCH_NAME_PREVIOUS, ComponentId.RADIO_SEARCH_NAME_NEXT),
+            listOf(
+                ComponentId.RADIO_SEARCH_NAME_FIRST,
+                ComponentId.RADIO_SEARCH_NAME_PREVIOUS,
+                ComponentId.RADIO_SEARCH_NAME_GOTO,
+                ComponentId.RADIO_SEARCH_NAME_NEXT,
+                ComponentId.RADIO_SEARCH_NAME_LAST,
+            ),
             buttons.map(ButtonView::componentId),
+            "one row holds first, previous, go-to, next and last",
         )
-        assertEquals(listOf("2::Rock", "2::Rock"), buttons.map(ButtonView::payload))
+        assertEquals(listOf("1::Rock", "2::Rock", "2::Rock", "2::Rock", "2::Rock"), buttons.map(ButtonView::payload))
         assertFalse(buttons[0].disabled)
-        assertTrue(buttons[1].disabled)
+        assertFalse(buttons[1].disabled)
+        assertFalse(buttons[2].disabled, "the go-to button is always clickable")
+        assertTrue(buttons[3].disabled, "the last page disables the next arrow")
+        assertTrue(buttons[4].disabled, "the last page disables the last jump")
     }
 
     @Test
@@ -83,7 +94,7 @@ class RadioSearchPaginationHandlerTest {
         )
 
         coVerify(exactly = 1) { catalog.searchByName("Rock", 1) }
-        assertTrue(editedView(responder).rows.single().buttons[0].disabled)
+        assertTrue(editedView(responder).rows.single().buttons[1].disabled)
     }
 
     @Test
@@ -102,13 +113,19 @@ class RadioSearchPaginationHandlerTest {
 
         coVerify(exactly = 1) { catalog.searchByCountryCode("ES", 2) }
         assertEquals(
-            listOf(ComponentId.RADIO_SEARCH_COUNTRY_CODE_PREVIOUS, ComponentId.RADIO_SEARCH_COUNTRY_CODE_NEXT),
+            listOf(
+                ComponentId.RADIO_SEARCH_COUNTRY_CODE_FIRST,
+                ComponentId.RADIO_SEARCH_COUNTRY_CODE_PREVIOUS,
+                ComponentId.RADIO_SEARCH_COUNTRY_CODE_GOTO,
+                ComponentId.RADIO_SEARCH_COUNTRY_CODE_NEXT,
+                ComponentId.RADIO_SEARCH_COUNTRY_CODE_LAST,
+            ),
             editedView(responder).rows.single().buttons.map(ButtonView::componentId),
         )
     }
 
     @Test
-    fun `Given an old payload without a query When clicked Then acknowledge without editing or searching`() = runTest {
+    fun `Given an old payload without a query When clicked Then edit the public lookup error without searching`() = runTest {
         val withoutPayload = strictComponentResponder()
         val emptyPayload = strictComponentResponder()
 
@@ -122,8 +139,11 @@ class RadioSearchPaginationHandlerTest {
         )
 
         listOf(withoutPayload, emptyPayload).forEach { responder ->
-            coVerify(exactly = 1) { responder.deferEdit() }
-            coVerify(exactly = 0) { responder.edit(any()) }
+            assertEquals(
+                localization.english(RadioPaginationMessageKeys.RADIO_GOTO_LOOKUP_ERROR),
+                editedView(responder).content,
+            )
+            coVerify(exactly = 0) { responder.showModal(any()) }
         }
         coVerify(exactly = 0) { catalog.searchByName(any(), any()) }
     }
@@ -143,9 +163,10 @@ class RadioSearchPaginationHandlerTest {
         )
 
         coVerify(exactly = 1) { catalog.searchByName("Rock::Live", 2) }
+        val view = editedView(responder)
         assertEquals(
-            listOf("2::Rock::Live", "2::Rock::Live"),
-            editedView(responder).rows.single().buttons.map(ButtonView::payload),
+            listOf("1::Rock::Live", "2::Rock::Live", "2::Rock::Live", "2::Rock::Live", "2::Rock::Live"),
+            view.rows.single().buttons.map(ButtonView::payload),
         )
     }
 

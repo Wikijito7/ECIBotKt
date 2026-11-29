@@ -11,6 +11,7 @@ import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import kotlin.test.assertFailsWith
@@ -56,10 +57,25 @@ class RadioSearchCommandHandlerTest {
             assertEquals(localization.englishFormat(PlayerMessageKeys.PAGINATED_EMBED_FOOTER, 1, 2), embed.footer)
             val buttons = view.rows.single().buttons
             assertEquals(
-                listOf(ComponentId.RADIO_SEARCH_NAME_PREVIOUS, ComponentId.RADIO_SEARCH_NAME_NEXT),
+                listOf(
+                    ComponentId.RADIO_SEARCH_NAME_FIRST,
+                    ComponentId.RADIO_SEARCH_NAME_PREVIOUS,
+                    ComponentId.RADIO_SEARCH_NAME_GOTO,
+                    ComponentId.RADIO_SEARCH_NAME_NEXT,
+                    ComponentId.RADIO_SEARCH_NAME_LAST,
+                ),
                 buttons.map(ButtonView::componentId),
+                "one row holds first, previous, go-to, next and last",
             )
-            assertEquals(listOf("1::Rock", "1::Rock"), buttons.map(ButtonView::payload))
+            assertEquals(
+                listOf("1::Rock", "1::Rock", "2::Rock", "1::Rock", "2::Rock"),
+                buttons.map(ButtonView::payload),
+            )
+            assertTrue(buttons[0].disabled)
+            assertTrue(buttons[1].disabled)
+            assertFalse(buttons[2].disabled, "the go-to button is always clickable")
+            assertFalse(buttons[3].disabled)
+            assertFalse(buttons[4].disabled)
             coVerify(exactly = 1) { catalog.searchByName("Rock", 1) }
             coVerify(exactly = 0) { catalog.searchByCountryCode(any(), any()) }
         }
@@ -78,10 +94,17 @@ class RadioSearchCommandHandlerTest {
         val view = responder.views.single()
         val buttons = view.rows.single().buttons
         assertEquals(
-            listOf(ComponentId.RADIO_SEARCH_COUNTRY_CODE_PREVIOUS, ComponentId.RADIO_SEARCH_COUNTRY_CODE_NEXT),
+            listOf(
+                ComponentId.RADIO_SEARCH_COUNTRY_CODE_FIRST,
+                ComponentId.RADIO_SEARCH_COUNTRY_CODE_PREVIOUS,
+                ComponentId.RADIO_SEARCH_COUNTRY_CODE_GOTO,
+                ComponentId.RADIO_SEARCH_COUNTRY_CODE_NEXT,
+                ComponentId.RADIO_SEARCH_COUNTRY_CODE_LAST,
+            ),
             buttons.map(ButtonView::componentId),
+            "one row holds first, previous, go-to, next and last",
         )
-        assertEquals(listOf("1::ES", "1::ES"), buttons.map(ButtonView::payload))
+        assertEquals(listOf("1::ES", "1::ES", "2::ES", "1::ES", "2::ES"), buttons.map(ButtonView::payload))
         coVerify(exactly = 1) { catalog.searchByCountryCode("ES", 1) }
         coVerify(exactly = 0) { catalog.searchByName(any(), any()) }
     }
@@ -98,10 +121,8 @@ class RadioSearchCommandHandlerTest {
 
             nameHandler().handle(radioContext(), responder)
 
-            assertEquals(
-                listOf("1", "1"),
-                responder.views.single().rows.single().buttons.map(ButtonView::payload),
-            )
+            val buttons = responder.views.single().rows.single().buttons
+            assertEquals(listOf("1", "1", "2", "1", "2"), buttons.map(ButtonView::payload))
         }
 
     @Test

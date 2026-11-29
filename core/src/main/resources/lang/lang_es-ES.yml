@@ -129,3 +129,11 @@ player_reconnect_failed: No se pudo completar la reconexión de voz; revisa los 
 paginated_embed_footer: Página %d de %d
 paginated_embed_previous_button_label: Anterior
 paginated_embed_next_button_label: Siguiente
+paginated_embed_first_button_label: Primera
+paginated_embed_last_button_label: Última
+paginated_embed_goto_button_label: Ir a página
+paginated_embed_goto_modal_title: Ir a página
+paginated_embed_goto_modal_label: Número de página
+paginated_embed_goto_modal_placeholder: Entre 1 y %d
+radio_pagination_goto_out_of_range: La página debe estar entre 1 y %d.
+radio_pagination_goto_lookup_error: No se pudo obtener esa página. Inténtalo de nuevo más tarde.

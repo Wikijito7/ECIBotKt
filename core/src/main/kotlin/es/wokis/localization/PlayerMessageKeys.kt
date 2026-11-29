@@ -72,6 +72,12 @@ object PlayerMessageKeys {
     const val PAGINATED_EMBED_FOOTER = "paginated_embed_footer"
     const val PAGINATED_EMBED_PREVIOUS_BUTTON_LABEL = "paginated_embed_previous_button_label"
     const val PAGINATED_EMBED_NEXT_BUTTON_LABEL = "paginated_embed_next_button_label"
+    const val PAGINATED_EMBED_FIRST_BUTTON_LABEL = "paginated_embed_first_button_label"
+    const val PAGINATED_EMBED_LAST_BUTTON_LABEL = "paginated_embed_last_button_label"
+    const val PAGINATED_EMBED_GOTO_BUTTON_LABEL = "paginated_embed_goto_button_label"
+    const val PAGINATED_EMBED_GOTO_MODAL_TITLE = "paginated_embed_goto_modal_title"
+    const val PAGINATED_EMBED_GOTO_MODAL_LABEL = "paginated_embed_goto_modal_label"
+    const val PAGINATED_EMBED_GOTO_MODAL_PLACEHOLDER = "paginated_embed_goto_modal_placeholder"
 
     const val SKIP_COMMAND_RESPONSE = "skip_command_response"
     const val SHUFFLE_COMMAND_RESPONSE = "shuffle_command_response"

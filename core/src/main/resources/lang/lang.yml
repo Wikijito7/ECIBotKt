@@ -24,6 +24,14 @@ queue_embed_description: Currently there are %d tracks on %s's queue
 paginated_embed_footer: Page %d out of %d
 paginated_embed_previous_button_label: Previous
 paginated_embed_next_button_label: Next
+paginated_embed_first_button_label: First
+paginated_embed_last_button_label: Last
+paginated_embed_goto_button_label: Go to page
+paginated_embed_goto_modal_title: Go to page
+paginated_embed_goto_modal_label: Page number
+paginated_embed_goto_modal_placeholder: Between 1 and %d
+radio_pagination_goto_out_of_range: Page must be between 1 and %d.
+radio_pagination_goto_lookup_error: Could not retrieve that page. Please try again later.
 skip_command_description: Stops current playing track
 skip_command_response: Track skipped
 shuffle_command_description: Reorders current queue randomly

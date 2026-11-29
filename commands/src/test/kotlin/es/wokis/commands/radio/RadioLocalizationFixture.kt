@@ -3,6 +3,7 @@ package es.wokis.commands.radio
 import es.wokis.commands.neutral.CommandContext
 import es.wokis.commands.neutral.ComponentContext
 import es.wokis.commands.neutral.ComponentResponder
+import es.wokis.commands.neutral.ModalContext
 import es.wokis.commands.player.NoPersistedLocale
 import es.wokis.commands.player.commandContext
 import es.wokis.domain.locale.GetGuildLocaleUseCase
@@ -14,8 +15,10 @@ import es.wokis.localization.GuildLocalizationService
 import es.wokis.localization.LocalizationCatalog
 import es.wokis.localization.PlayerMessageKeys
 import es.wokis.localization.RadioMessageKeys
+import es.wokis.localization.RadioPaginationMessageKeys
 import es.wokis.message.ComponentId
 import es.wokis.message.MessageView
+import es.wokis.message.ModalView
 import io.mockk.coJustRun
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -81,6 +84,14 @@ internal class RadioLocalizationFixture {
             PlayerMessageKeys.PAGINATED_EMBED_FOOTER to "Page %d out of %d",
             PlayerMessageKeys.PAGINATED_EMBED_PREVIOUS_BUTTON_LABEL to "previous label",
             PlayerMessageKeys.PAGINATED_EMBED_NEXT_BUTTON_LABEL to "next label",
+            PlayerMessageKeys.PAGINATED_EMBED_FIRST_BUTTON_LABEL to "first label",
+            PlayerMessageKeys.PAGINATED_EMBED_LAST_BUTTON_LABEL to "last label",
+            PlayerMessageKeys.PAGINATED_EMBED_GOTO_BUTTON_LABEL to "goto label",
+            PlayerMessageKeys.PAGINATED_EMBED_GOTO_MODAL_TITLE to "goto modal title",
+            PlayerMessageKeys.PAGINATED_EMBED_GOTO_MODAL_LABEL to "goto modal label",
+            PlayerMessageKeys.PAGINATED_EMBED_GOTO_MODAL_PLACEHOLDER to "Between 1 and %d",
+            RadioPaginationMessageKeys.RADIO_GOTO_OUT_OF_RANGE to "Page must be between 1 and %d.",
+            RadioPaginationMessageKeys.RADIO_GOTO_LOOKUP_ERROR to "Could not retrieve that page.",
         )
 
         val TEMPLATES: Map<String, String> = DESCRIPTION_KEYS.associateWith { "description of $it" } +
@@ -131,10 +142,22 @@ internal fun radioComponentContext(
     payload = payload,
 )
 
-/** Strict responder for one component interaction: both gateway calls must be verified. */
+/** One modal submission carrying the interaction that opened it and the typed value. */
+internal fun radioModalContext(
+    componentId: ComponentId,
+    payload: String?,
+    value: String,
+    guildLocale: LocaleCode? = null,
+): ModalContext = ModalContext(
+    interaction = radioComponentContext(componentId, payload, guildLocale),
+    value = value,
+)
+
+/** Strict responder for one component interaction: every gateway call must be verified. */
 internal fun strictComponentResponder(): ComponentResponder = mockk<ComponentResponder>().also { responder ->
     coJustRun { responder.deferEdit() }
     coJustRun { responder.edit(any()) }
+    coJustRun { responder.showModal(any()) }
 }
 
 /** The single view a component handler edited. */
@@ -142,6 +165,14 @@ internal fun editedView(responder: ComponentResponder): MessageView {
     val edited = slot<MessageView>()
     coVerify(exactly = 1) { responder.edit(capture(edited)) }
     return edited.captured
+}
+
+/** The single modal a component handler opened, asserting the message itself was not edited. */
+internal fun shownModal(responder: ComponentResponder): ModalView {
+    val shown = slot<ModalView>()
+    coVerify(exactly = 1) { responder.showModal(capture(shown)) }
+    coVerify(exactly = 0) { responder.edit(any()) }
+    return shown.captured
 }
 
 internal const val RADIO_GUILD_ID = 42L

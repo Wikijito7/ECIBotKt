@@ -41,7 +41,7 @@ class RadioListCommandHandlerTest {
     }
 
     @Test
-    fun `Given a two page catalog When list runs Then render the first page as two inline columns with both arrows`() =
+    fun `Given a two page catalog When list runs Then render the first page as two inline columns with one pager row`() =
         runTest {
             coEvery { catalog.stationPage(1) } returns radioPage(
                 currentPage = 1,
@@ -68,11 +68,23 @@ class RadioListCommandHandlerTest {
             )
             assertEquals(localization.englishFormat(PlayerMessageKeys.PAGINATED_EMBED_FOOTER, 1, 2), embed.footer)
             val buttons = view.rows.single().buttons
-            assertEquals(ComponentId.RADIO_LIST_PREVIOUS, buttons[0].componentId)
-            assertEquals(ComponentId.RADIO_LIST_NEXT, buttons[1].componentId)
-            assertTrue(buttons[0].disabled, "the first page disables the previous arrow")
-            assertFalse(buttons[1].disabled)
-            assertEquals(listOf("1", "1"), buttons.map(ButtonView::payload))
+            assertEquals(
+                listOf(
+                    ComponentId.RADIO_LIST_FIRST,
+                    ComponentId.RADIO_LIST_PREVIOUS,
+                    ComponentId.RADIO_LIST_GOTO,
+                    ComponentId.RADIO_LIST_NEXT,
+                    ComponentId.RADIO_LIST_LAST,
+                ),
+                buttons.map(ButtonView::componentId),
+                "one row holds first, previous, go-to, next and last",
+            )
+            assertEquals(listOf("1", "1", "2", "1", "2"), buttons.map(ButtonView::payload))
+            assertTrue(buttons[0].disabled, "the first page disables the first jump")
+            assertTrue(buttons[1].disabled, "the first page disables the previous arrow")
+            assertFalse(buttons[2].disabled, "the go-to button is always clickable")
+            assertFalse(buttons[3].disabled)
+            assertFalse(buttons[4].disabled)
             coVerify(exactly = 1) { catalog.stationPage(1) }
         }
 
@@ -144,6 +156,10 @@ class RadioListCommandHandlerTest {
         assertEquals(localization.spanishFormat(PlayerMessageKeys.PAGINATED_EMBED_FOOTER, 1, 2), embed.footer)
         assertEquals(
             localization.spanish(PlayerMessageKeys.PAGINATED_EMBED_PREVIOUS_BUTTON_LABEL),
+            view.rows.single().buttons[1].label,
+        )
+        assertEquals(
+            localization.spanish(PlayerMessageKeys.PAGINATED_EMBED_FIRST_BUTTON_LABEL),
             view.rows.single().buttons[0].label,
         )
     }

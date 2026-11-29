@@ -1,6 +1,7 @@
 package es.wokis.commands.radio
 
 import es.wokis.localization.PlayerMessageKeys
+import es.wokis.localization.RadioPaginationMessageKeys
 import es.wokis.message.ButtonView
 import es.wokis.message.ComponentId
 import io.mockk.coEvery
@@ -46,9 +47,23 @@ class RadioCountryCodesPaginationHandlerTest {
         val view = editedView(responder)
         assertEquals(localization.englishFormat(PlayerMessageKeys.PAGINATED_EMBED_FOOTER, 2, 2), view.embed?.footer)
         val buttons = view.rows.single().buttons
+        assertEquals(
+            listOf(
+                ComponentId.RADIO_COUNTRYCODES_FIRST,
+                ComponentId.RADIO_COUNTRYCODES_PREVIOUS,
+                ComponentId.RADIO_COUNTRYCODES_GOTO,
+                ComponentId.RADIO_COUNTRYCODES_NEXT,
+                ComponentId.RADIO_COUNTRYCODES_LAST,
+            ),
+            buttons.map(ButtonView::componentId),
+            "one row holds first, previous, go-to, next and last",
+        )
+        assertEquals(listOf("1", "2", "2", "2", "2"), buttons.map(ButtonView::payload))
         assertFalse(buttons[0].disabled)
-        assertTrue(buttons[1].disabled)
-        assertEquals(listOf("2", "2"), buttons.map(ButtonView::payload))
+        assertFalse(buttons[1].disabled)
+        assertFalse(buttons[2].disabled, "the go-to button is always clickable")
+        assertTrue(buttons[3].disabled, "the last page disables the next arrow")
+        assertTrue(buttons[4].disabled, "the last page disables the last jump")
     }
 
     @Test
@@ -61,7 +76,10 @@ class RadioCountryCodesPaginationHandlerTest {
 
         val view = editedView(responder)
         assertEquals(localization.englishFormat(PlayerMessageKeys.PAGINATED_EMBED_FOOTER, 1, 2), view.embed?.footer)
-        assertTrue(view.rows.single().buttons[0].disabled)
+        val buttons = view.rows.single().buttons
+        assertTrue(buttons[0].disabled, "the first page disables the first jump")
+        assertTrue(buttons[1].disabled, "the first page disables the previous arrow")
+        assertFalse(buttons[4].disabled)
     }
 
     @Test
@@ -73,7 +91,9 @@ class RadioCountryCodesPaginationHandlerTest {
 
         val view = editedView(responder)
         assertEquals(localization.englishFormat(PlayerMessageKeys.PAGINATED_EMBED_FOOTER, 3, 3), view.embed?.footer)
-        assertTrue(view.rows.single().buttons[1].disabled)
+        val buttons = view.rows.single().buttons
+        assertTrue(buttons[3].disabled, "the last page disables the next arrow")
+        assertTrue(buttons[4].disabled, "the last page disables the last jump")
     }
 
     @Test
@@ -103,26 +123,32 @@ class RadioCountryCodesPaginationHandlerTest {
     }
 
     @Test
-    fun `Given a failed lookup When clicked Then acknowledge without editing`() = runTest {
+    fun `Given a failed lookup When clicked Then edit the public lookup error`() = runTest {
         coEvery { catalog.countryCodes() } returns null
         val responder = strictComponentResponder()
 
         nextHandler().handle(radioComponentContext(ComponentId.RADIO_COUNTRYCODES_NEXT, payload = "1"), responder)
 
-        coVerify(exactly = 1) { responder.deferEdit() }
-        coVerify(exactly = 0) { responder.edit(any()) }
+        assertEquals(
+            localization.english(RadioPaginationMessageKeys.RADIO_GOTO_LOOKUP_ERROR),
+            editedView(responder).content,
+        )
+        coVerify(exactly = 0) { responder.showModal(any()) }
     }
 
     @Test
-    fun `Given an empty lookup When clicked Then acknowledge without editing`() = runTest {
+    fun `Given an empty lookup When clicked Then edit the out of range error`() = runTest {
         coEvery { catalog.countryCodes() } returns emptyList()
         val responder = strictComponentResponder()
 
         val click = radioComponentContext(ComponentId.RADIO_COUNTRYCODES_PREVIOUS, payload = "2")
         previousHandler().handle(click, responder)
 
-        coVerify(exactly = 1) { responder.deferEdit() }
-        coVerify(exactly = 0) { responder.edit(any()) }
+        assertEquals(
+            localization.englishFormat(RadioPaginationMessageKeys.RADIO_GOTO_OUT_OF_RANGE, 1),
+            editedView(responder).content,
+        )
+        coVerify(exactly = 0) { responder.showModal(any()) }
     }
 
     @Test
