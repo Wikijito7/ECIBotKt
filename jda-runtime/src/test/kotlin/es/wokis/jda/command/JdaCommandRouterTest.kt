@@ -4,16 +4,22 @@ import es.wokis.commands.neutral.CommandContext
 import es.wokis.commands.neutral.CommandHandler
 import es.wokis.commands.neutral.CommandResponder
 import es.wokis.commands.neutral.CommandResponse
+import es.wokis.domain.locale.GetGuildLocaleUseCase
 import es.wokis.domain.locale.LocaleCode
+import es.wokis.domain.locale.LocaleRepository
 import es.wokis.domain.model.ChannelId
 import es.wokis.domain.model.GuildId
 import es.wokis.domain.model.UserId
+import es.wokis.localization.GuildLocalizationService
+import es.wokis.localization.LocalizationCatalog
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import net.dv8tion.jda.api.entities.Guild
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
+import net.dv8tion.jda.api.interactions.DiscordLocale
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertThrows
@@ -23,8 +29,14 @@ import org.junit.jupiter.api.Test
 class JdaCommandRouterTest {
 
     private val mapper: JdaCommandContextMapper = mockk()
+    private val localizationService = GuildLocalizationService(
+        getGuildLocaleUseCase = GetGuildLocaleUseCase(NO_PERSISTED_LOCALE),
+        catalog = LocalizationCatalog.load(),
+    )
     private val event: SlashCommandInteractionEvent = mockk {
         every { name } returns COMMAND_NAME
+        // A guild-less event resolves router messages through the catalog default.
+        every { guild } returns null
     }
     private val context = CommandContext(
         commandName = COMMAND_NAME,
@@ -83,6 +95,7 @@ class JdaCommandRouterTest {
         var factoryEvent: SlashCommandInteractionEvent? = null
         val router = JdaCommandRouter(
             handlers = listOf(handler(name = "another-command") { _, _ -> }),
+            localizationService = localizationService,
             contextMapper = mapper,
             responderFactory = { receivedEvent ->
                 responderCreated++
@@ -106,6 +119,53 @@ class JdaCommandRouterTest {
     }
 
     @Test
+    fun `Given a Spanish guild When an unknown command arrives Then reply with the Spanish unsupported message`() {
+        val responder = RecordingResponder()
+        val router = JdaCommandRouter(
+            handlers = emptyList(),
+            localizationService = localizationService,
+            contextMapper = mapper,
+            responderFactory = { responder },
+            scope = CoroutineScope(Dispatchers.Unconfined),
+        )
+
+        router.onSlashCommandInteraction(spanishGuildEvent())
+        router.close()
+
+        assertEquals(
+            listOf(CommandResponse("Este comando no es compatible.", ephemeral = true)),
+            responder.responses,
+        )
+    }
+
+    @Test
+    fun `Given a Spanish guild When a handler fails Then reply with the Spanish generic failure`() {
+        val responder = RecordingResponder()
+        val spanishEvent = spanishGuildEvent()
+        val router = JdaCommandRouter(
+            handlers = listOf(handler { _, _ -> throw IllegalStateException("boom") }),
+            localizationService = localizationService,
+            contextMapper = mapper,
+            responderFactory = { responder },
+            scope = CoroutineScope(Dispatchers.Unconfined),
+        )
+        every { mapper.map(spanishEvent) } returns context
+
+        router.onSlashCommandInteraction(spanishEvent)
+        router.close()
+
+        assertEquals(
+            listOf(
+                CommandResponse(
+                    "El comando falló. Inténtalo de nuevo más tarde.",
+                    ephemeral = true,
+                ),
+            ),
+            responder.responses,
+        )
+    }
+
+    @Test
     fun `Given duplicate handler names When constructing the router Then reject the configuration`() {
         assertThrows(IllegalArgumentException::class.java) {
             JdaCommandRouter(
@@ -113,6 +173,7 @@ class JdaCommandRouterTest {
                     handler(name = "duplicate") { _, _ -> },
                     handler(name = "duplicate") { _, _ -> },
                 ),
+                localizationService = localizationService,
                 contextMapper = mapper,
                 responderFactory = { RecordingResponder() },
                 scope = CoroutineScope(Dispatchers.Unconfined),
@@ -207,6 +268,7 @@ class JdaCommandRouterTest {
         block: suspend (CommandContext, CommandResponder) -> Unit,
     ): JdaCommandRouter = JdaCommandRouter(
         handlers = listOf(handler(block = block)),
+        localizationService = localizationService,
         contextMapper = mapper,
         responderFactory = { JdaCommandResponder(delegate) },
         scope = CoroutineScope(Dispatchers.Unconfined),
@@ -214,10 +276,22 @@ class JdaCommandRouterTest {
 
     private fun router(handler: CommandHandler, responder: CommandResponder): JdaCommandRouter = JdaCommandRouter(
         handlers = listOf(handler),
+        localizationService = localizationService,
         contextMapper = mapper,
         responderFactory = { responder },
         scope = CoroutineScope(Dispatchers.Unconfined),
     )
+
+    private fun spanishGuildEvent(): SlashCommandInteractionEvent {
+        val guildMock = mockk<Guild> {
+            every { idLong } returns SPAIN_GUILD_ID
+            every { locale } returns DiscordLocale.SPANISH
+        }
+        return mockk<SlashCommandInteractionEvent> {
+            every { name } returns COMMAND_NAME
+            every { guild } returns guildMock
+        }
+    }
 
     private fun handler(
         name: String = COMMAND_NAME,
@@ -256,6 +330,19 @@ class JdaCommandRouterTest {
 
     private companion object {
         private const val COMMAND_NAME = "jda-walkthrough"
+        private const val SPAIN_GUILD_ID = 777L
         private const val GENERIC_FAILURE_MESSAGE = "The command failed. Please try again later."
+
+        private val NO_PERSISTED_LOCALE = object : LocaleRepository {
+            override suspend fun getGuildLocale(guildId: GuildId): LocaleCode? = null
+
+            override suspend fun setGuildLocale(guildId: GuildId, locale: LocaleCode) =
+                error("routing tests must not persist")
+
+            override suspend fun removeGuildLocale(guildId: GuildId) =
+                error("routing tests must not persist")
+
+            override suspend fun getAllGuildLocales(): Map<GuildId, LocaleCode> = emptyMap()
+        }
     }
 }

@@ -75,10 +75,12 @@ internal class JdaPlayerActionsPort(
         }
     }
 
-    override suspend fun loadTts(actor: PlayerActor, text: String) {
+    override suspend fun loadTts(actor: PlayerActor, text: String, trackName: String) {
         val guild = guildFor(actor) ?: return
         recordCommand(actor, guild)
-        loadAndConnect(actor, guild) { engine -> engine.loadAndPlayTts(kokoroTtsUri(text)) }
+        loadAndConnect(actor, guild) { engine ->
+            engine.loadAndPlayTts(kokoroTtsUri(text), customName = trackName)
+        }
     }
 
     override suspend fun playRadio(actor: PlayerActor, radioName: String, streamUrl: String, faviconUrl: String) {

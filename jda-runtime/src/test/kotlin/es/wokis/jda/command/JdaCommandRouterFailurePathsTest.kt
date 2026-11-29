@@ -4,10 +4,14 @@ import es.wokis.commands.neutral.CommandContext
 import es.wokis.commands.neutral.CommandHandler
 import es.wokis.commands.neutral.CommandResponder
 import es.wokis.commands.neutral.CommandResponse
+import es.wokis.domain.locale.GetGuildLocaleUseCase
 import es.wokis.domain.locale.LocaleCode
+import es.wokis.domain.locale.LocaleRepository
 import es.wokis.domain.model.ChannelId
 import es.wokis.domain.model.GuildId
 import es.wokis.domain.model.UserId
+import es.wokis.localization.GuildLocalizationService
+import es.wokis.localization.LocalizationCatalog
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CancellationException
@@ -39,8 +43,14 @@ import kotlin.coroutines.coroutineContext
 class JdaCommandRouterFailurePathsTest {
 
     private val mapper: JdaCommandContextMapper = mockk()
+    private val localizationService = GuildLocalizationService(
+        getGuildLocaleUseCase = GetGuildLocaleUseCase(NO_PERSISTED_LOCALE),
+        catalog = LocalizationCatalog.load(),
+    )
     private val event: SlashCommandInteractionEvent = mockk {
         every { name } returns COMMAND_NAME
+        // Guild-less events resolve router messages through the catalog default.
+        every { guild } returns null
     }
     private val context = CommandContext(
         commandName = COMMAND_NAME,
@@ -62,6 +72,7 @@ class JdaCommandRouterFailurePathsTest {
                     throw CancellationException("command cancelled")
                 },
             ),
+            localizationService = localizationService,
             contextMapper = mapper,
             responderFactory = { responder },
             scope = collectingScope(failures),
@@ -81,6 +92,7 @@ class JdaCommandRouterFailurePathsTest {
         val responder = ThrowingResponder { CancellationException("the interaction was cancelled") }
         val router = JdaCommandRouter(
             handlers = listOf(handler { _, _ -> throw IllegalStateException("boom") }),
+            localizationService = localizationService,
             contextMapper = mapper,
             responderFactory = { responder },
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
@@ -104,6 +116,7 @@ class JdaCommandRouterFailurePathsTest {
         val responder = ThrowingResponder { IllegalStateException("interaction already acknowledged") }
         val router = JdaCommandRouter(
             handlers = emptyList(),
+            localizationService = localizationService,
             contextMapper = mapper,
             responderFactory = { responder },
             scope = collectingScope(failures),
@@ -128,6 +141,7 @@ class JdaCommandRouterFailurePathsTest {
         val responder = ThrowingResponder { CancellationException("interaction cancelled") }
         val router = JdaCommandRouter(
             handlers = emptyList(),
+            localizationService = localizationService,
             contextMapper = mapper,
             responderFactory = { responder },
             scope = collectingScope(failures),
@@ -150,6 +164,7 @@ class JdaCommandRouterFailurePathsTest {
         val responder = ThrowingResponder { IllegalStateException("interaction already acknowledged") }
         val router = JdaCommandRouter(
             handlers = listOf(handler { _, _ -> throw IllegalStateException("boom") }),
+            localizationService = localizationService,
             contextMapper = mapper,
             responderFactory = { responder },
             scope = collectingScope(failures),
@@ -165,6 +180,42 @@ class JdaCommandRouterFailurePathsTest {
     }
 
     @Test
+    fun `Given a locale repository that fails When a handler fails Then reply the default catalog string`() {
+        val failures = mutableListOf<Throwable>()
+        val responder = ThrowingResponder { IllegalStateException("interaction already acknowledged") }
+        val guildMock = mockk<Guild> {
+            every { idLong } returns 10L
+            // A Spanish default must not hide the fallback: reading the persisted locale throws first.
+            every { locale } returns DiscordLocale.SPANISH
+        }
+        val localeEvent = mockk<SlashCommandInteractionEvent> {
+            every { name } returns COMMAND_NAME
+            every { guild } returns guildMock
+        }
+        val router = JdaCommandRouter(
+            handlers = listOf(handler { _, _ -> throw IllegalStateException("boom") }),
+            localizationService = GuildLocalizationService(
+                getGuildLocaleUseCase = GetGuildLocaleUseCase(FAILING_LOCALE_REPOSITORY),
+                catalog = LocalizationCatalog.load(),
+            ),
+            contextMapper = mapper,
+            responderFactory = { responder },
+            scope = collectingScope(failures),
+        )
+        every { mapper.map(localeEvent) } returns context
+
+        router.onSlashCommandInteraction(localeEvent)
+        router.close()
+
+        assertEquals(
+            listOf(CommandResponse(GENERIC_FAILURE_MESSAGE, ephemeral = true)),
+            responder.responses,
+            "A localization failure must still send the default-locale failure response",
+        )
+        assertTrue(failures.isEmpty(), "The localization failure must be handled inside the router")
+    }
+
+    @Test
     fun `Given only handlers When the event arrives Then use the default mapper, responder and scope`() {
         val realEvent = guildEvent()
         val handled = CompletableDeferred<CommandContext>()
@@ -176,6 +227,7 @@ class JdaCommandRouterFailurePathsTest {
                     handled.complete(commandContext)
                 },
             ),
+            localizationService = localizationService,
         )
 
         try {
@@ -204,6 +256,7 @@ class JdaCommandRouterFailurePathsTest {
                     awaitCancellation()
                 },
             ),
+            localizationService = localizationService,
         )
 
         try {
@@ -280,5 +333,30 @@ class JdaCommandRouterFailurePathsTest {
         private const val GENERIC_FAILURE_MESSAGE = "The command failed. Please try again later."
         private const val UNSUPPORTED_COMMAND_MESSAGE = "This command is not supported."
         private const val TEST_TIMEOUT_MILLIS = 10_000L
+
+        private val NO_PERSISTED_LOCALE = object : LocaleRepository {
+            override suspend fun getGuildLocale(guildId: GuildId): LocaleCode? = null
+
+            override suspend fun setGuildLocale(guildId: GuildId, locale: LocaleCode) =
+                error("routing tests must not persist")
+
+            override suspend fun removeGuildLocale(guildId: GuildId) =
+                error("routing tests must not persist")
+
+            override suspend fun getAllGuildLocales(): Map<GuildId, LocaleCode> = emptyMap()
+        }
+
+        private val FAILING_LOCALE_REPOSITORY = object : LocaleRepository {
+            override suspend fun getGuildLocale(guildId: GuildId): LocaleCode? =
+                error("locale store unavailable")
+
+            override suspend fun setGuildLocale(guildId: GuildId, locale: LocaleCode) =
+                error("routing tests must not persist")
+
+            override suspend fun removeGuildLocale(guildId: GuildId) =
+                error("routing tests must not persist")
+
+            override suspend fun getAllGuildLocales(): Map<GuildId, LocaleCode> = emptyMap()
+        }
     }
 }

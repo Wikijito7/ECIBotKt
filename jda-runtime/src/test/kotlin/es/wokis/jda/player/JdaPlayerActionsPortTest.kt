@@ -283,9 +283,9 @@ class JdaPlayerActionsPortTest {
     fun `Given a voice caller When tts loads Then announce the load and join in order`() = runTest {
         givenGuildAndVoice()
         givenContentCommandSeams()
-        coEvery { engine.loadAndPlayTts(any()) } returns Unit
+        coEvery { engine.loadAndPlayTts(any(), any()) } returns Unit
 
-        port.loadTts(actor(GUILD_LOCALE), "hola mundo & adiós")
+        port.loadTts(actor(GUILD_LOCALE), "hola mundo & adiós", "Mensaje TTS: hola mundo & adiós")
 
         coVerifyOrder {
             coordinator.recordCommand(
@@ -295,7 +295,10 @@ class JdaPlayerActionsPortTest {
                 "General",
             )
             coordinator.loadAndConnect(voiceTarget(), any())
-            engine.loadAndPlayTts("kokoro://?text=hola%20mundo%20%26%20adi%C3%B3s")
+            engine.loadAndPlayTts(
+                "kokoro://?text=hola%20mundo%20%26%20adi%C3%B3s",
+                customName = "Mensaje TTS: hola mundo & adiós",
+            )
         }
         coVerify(exactly = 1) { coordinator.loadAndConnect(voiceTarget(), any()) }
     }
@@ -369,7 +372,7 @@ class JdaPlayerActionsPortTest {
     fun `Given an unreachable guild When tts loads Then load nothing`() = runTest {
         givenUnknownGuild()
 
-        port.loadTts(actor(), "hola")
+        port.loadTts(actor(), "hola", "Mensaje TTS: hola")
 
         verify(exactly = 0) { runtime.messagesFor(any()) }
         verify(exactly = 0) { runtime.engineFor(any()) }

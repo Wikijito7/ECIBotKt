@@ -23,7 +23,6 @@ private const val DEFAULT_LANG_CODE = "e"
 private const val CONNECT_TIMEOUT_MILLIS = 30_000
 private const val SOCKET_TIMEOUT_MILLIS = 120_000
 private const val CONNECTION_REQUEST_TIMEOUT_MILLIS = 30_000
-private const val TTS_TITLE_MAX_LENGTH = 30
 private const val KOKORO_SCHEME = "kokoro://"
 private const val QUERY_START = '?'
 private const val FRAGMENT_START = '#'
@@ -123,21 +122,15 @@ internal class KokoroSourceManager : AudioSourceManager, HttpConfigurable {
 
     fun getHttpInterface() = httpInterfaceManager.getInterface()
 
-    private fun buildTrackInfo(reference: AudioReference, rawText: String): AudioTrackInfo {
-        // Generate title: "TTS Message: first 30 chars…"
-        val title = if (rawText.length > TTS_TITLE_MAX_LENGTH) {
-            "TTS Message: ${rawText.take(TTS_TITLE_MAX_LENGTH)}…"
-        } else {
-            "TTS Message: $rawText"
-        }
-
-        return AudioTrackInfo(
-            title,
+    private fun buildTrackInfo(reference: AudioReference, rawText: String): AudioTrackInfo =
+        AudioTrackInfo(
+            // The source keeps a bounded, language-neutral snippet: `/tts` supplies the localized
+            // display label from `tts_track_title`.
+            ttsTextPreview(rawText),
             "Kokoro",
             Long.MAX_VALUE,
             reference.identifier,
             true,
             reference.identifier
         )
-    }
 }

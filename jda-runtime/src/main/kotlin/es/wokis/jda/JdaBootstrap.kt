@@ -4,6 +4,7 @@ import es.wokis.chat.ChatLinkProcessor
 import es.wokis.commands.disconnect.DisconnectCommandHandler
 import es.wokis.commands.locale.LocaleAutocompleteHandler
 import es.wokis.commands.locale.LocaleCommandHandler
+import es.wokis.commands.neutral.CommandHandler
 import es.wokis.commands.neutral.GuildCommandRegistrar
 import es.wokis.commands.next.NextCommandHandler
 import es.wokis.commands.player.PlayerCommandController
@@ -372,7 +373,10 @@ private fun buildCommands(
         controlCommand = controlCommand,
         familyCommands = familyCommands,
         radioCommand = radioCommand,
-        router = JdaCommandRouter(listOf(localeCommand, playCommand, controlCommand) + familyCommands + radioCommand),
+        router = buildCommandRouter(
+            handlers = listOf(localeCommand, playCommand, controlCommand) + familyCommands + radioCommand,
+            localizationService = localizationService,
+        ),
         componentRouter = buildComponentRouter(
             client = client,
             playerRuntime = playerRuntime,
@@ -384,17 +388,27 @@ private fun buildCommands(
             radioCatalog = radioCatalog,
             radioViewFactory = radioViewFactory,
         ),
-        autocompleteRouter = JdaAutocompleteRouter(
-            listOf(
-                LocaleAutocompleteHandler(),
-                SoundAutocompleteHandler(soundsCatalog),
-                RadioPlayAutocompleteHandler(radioCatalog),
-                RadioCountryCodeAutocompleteHandler(radioCatalog),
-            ),
-        ),
+        autocompleteRouter = buildAutocompleteRouter(soundsCatalog, radioCatalog),
         modalRouter = buildModalRouter(radioCatalog, radioViewFactory),
     )
 }
+
+private fun buildCommandRouter(
+    handlers: List<CommandHandler>,
+    localizationService: GuildLocalizationService,
+): JdaCommandRouter = JdaCommandRouter(handlers = handlers, localizationService = localizationService)
+
+private fun buildAutocompleteRouter(
+    soundsCatalog: JdaSoundsCatalogPort,
+    radioCatalog: RadioCatalogPort,
+): JdaAutocompleteRouter = JdaAutocompleteRouter(
+    listOf(
+        LocaleAutocompleteHandler(),
+        SoundAutocompleteHandler(soundsCatalog),
+        RadioPlayAutocompleteHandler(radioCatalog),
+        RadioCountryCodeAutocompleteHandler(radioCatalog),
+    ),
+)
 
 private fun buildModalRouter(
     radioCatalog: RadioCatalogPort,

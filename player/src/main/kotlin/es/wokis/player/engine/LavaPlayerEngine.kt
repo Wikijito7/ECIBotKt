@@ -172,11 +172,12 @@ internal class LavaPlayerEngine internal constructor(
         }
     }
 
-    override suspend fun loadAndPlayTts(message: String) {
+    override suspend fun loadAndPlayTts(message: String, customName: String?) {
         val acknowledgement = CompletableDeferred<Unit>()
         val request = LoadRequest(
             input = message,
             addToFront = false,
+            customName = customName,
             acknowledgement = acknowledgement,
         )
         acknowledgement.invalidateRequestOnCancellation(request)

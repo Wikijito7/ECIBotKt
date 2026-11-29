@@ -3,6 +3,8 @@ package es.wokis.jda.command
 import es.wokis.commands.neutral.CommandHandler
 import es.wokis.commands.neutral.CommandResponder
 import es.wokis.commands.neutral.CommandResponse
+import es.wokis.localization.CommandMessageKeys
+import es.wokis.localization.GuildLocalizationService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
@@ -23,12 +25,15 @@ import org.slf4j.LoggerFactory
  *
  * The router receives every slash-command event, including names it has no handler for, so an
  * unknown name is answered once with a generic ephemeral response instead of leaving the
- * interaction unacknowledged.
+ * interaction unacknowledged. Both router-generated failures are resolved through
+ * [localizationService] using the guild's persisted locale and Discord default, so they follow the
+ * same language as the rest of the command surface.
  *
  * The router owns [scope] and cancels it on [close].
  */
 class JdaCommandRouter(
     handlers: List<CommandHandler>,
+    private val localizationService: GuildLocalizationService,
     private val contextMapper: JdaCommandContextMapper = JdaCommandContextMapper(),
     private val responderFactory: (SlashCommandInteractionEvent) -> CommandResponder = { JdaCommandResponder(it) },
     private val scope: CoroutineScope = CoroutineScope(
@@ -67,7 +72,12 @@ class JdaCommandRouter(
                     return@launch
                 }
                 try {
-                    responder.respond(CommandResponse(GENERIC_FAILURE_MESSAGE, ephemeral = true))
+                    responder.respond(
+                        CommandResponse(
+                            localizedMessage(CommandMessageKeys.COMMAND_FAILED_GENERIC, event),
+                            ephemeral = true,
+                        ),
+                    )
                 } catch (cancellation: CancellationException) {
                     throw cancellation
                 } catch (responseError: Exception) {
@@ -87,7 +97,12 @@ class JdaCommandRouter(
      */
     private suspend fun respondUnsupportedCommand(event: SlashCommandInteractionEvent) {
         try {
-            responderFactory(event).respond(CommandResponse(UNSUPPORTED_COMMAND_MESSAGE, ephemeral = true))
+            responderFactory(event).respond(
+                CommandResponse(
+                    localizedMessage(CommandMessageKeys.COMMAND_UNSUPPORTED, event),
+                    ephemeral = true,
+                ),
+            )
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (error: Exception) {
@@ -99,13 +114,30 @@ class JdaCommandRouter(
         }
     }
 
+    /**
+     * Resolves a router-generated message for the invoking guild, falling back to the catalog
+     * default when the persisted locale cannot be read. A localization failure must never replace
+     * the failure response the interaction is waiting for.
+     */
+    private suspend fun localizedMessage(key: String, event: SlashCommandInteractionEvent): String {
+        val guild = event.guild
+        val guildId = guild?.idLong?.toGuildId()
+        val guildDefaultLocale = guild?.locale.toLocaleCodeOrNull()
+        return try {
+            localizationService.getString(key, guildId, guildDefaultLocale)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Exception) {
+            LOG.warn("Could not resolve the localized message {}; using the default locale", key, error)
+            localizationService.getDefaultString(key)
+        }
+    }
+
     override fun close() {
         scope.cancel()
     }
 
     private companion object {
         private val LOG = LoggerFactory.getLogger(JdaCommandRouter::class.java)
-        private const val GENERIC_FAILURE_MESSAGE = "The command failed. Please try again later."
-        private const val UNSUPPORTED_COMMAND_MESSAGE = "This command is not supported."
     }
 }

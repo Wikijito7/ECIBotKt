@@ -36,14 +36,14 @@ class KokoroSourceManagerTest {
         // Then
         assertNotNull(actual)
         assertTrue(actual is AudioTrack)
-        assertEquals("TTS Message: Hello World", actual.info.title)
+        assertEquals("Hello World", actual.info.title)
         assertEquals("Kokoro", actual.info.author)
         assertTrue(actual.info.isStream)
         assertEquals(Long.MAX_VALUE, actual.info.length)
     }
 
     @Test
-    fun `Given a KokoroSourceManager When loadItem is called with kokoro protocol and long text Then truncate title to 30 chars`() {
+    fun `Given a KokoroSourceManager When loadItem gets long text Then truncate the title preview`() {
         // Given
         val manager = mockk<DefaultAudioPlayerManager>()
         val longText = "This is a very long text that should be truncated"
@@ -52,14 +52,12 @@ class KokoroSourceManagerTest {
         // When
         val actual = sourceManager.loadItem(manager, reference)
 
-        // Then
+        // Then - the source keeps a language-neutral preview; `/tts` adds the localized prefix.
         assertNotNull(actual)
         assertTrue(actual is AudioTrack)
-        // "TTS Message: " is 13 chars, so we take 30 chars from the text
-        // The ellipsis "…" is added at the end
-        assertTrue(actual.info.title.startsWith("TTS Message: "))
-        assertTrue(actual.info.title.endsWith("…"))
-        assertEquals(44, actual.info.title.length) // "TTS Message: " + 30 chars + "…"
+        assertEquals("This is a very long text that …", actual.info.title)
+        assertEquals(TTS_TITLE_MAX_LENGTH + 1, actual.info.title.length)
+        assertEquals("This is a very long text that ", longText.take(TTS_TITLE_MAX_LENGTH))
     }
 
     @Test

@@ -114,6 +114,8 @@ object LocalizationKeys {
     const val ERROR_API_UNEXPECTED = "error_api_unexpected"
     const val ERROR_UNEXPECTED = "error_unexpected"
     const val ERROR_UNEXPECTED_WITH_DEBUG = "error_unexpected_with_debug"
+    const val COMMAND_FAILED_GENERIC = "command_failed_generic"
+    const val COMMAND_UNSUPPORTED = "command_unsupported"
     const val LOCALE_COMMAND_DESCRIPTION = "locale_command_description"
     const val LOCALE_COMMAND_INPUT_DESCRIPTION = "locale_command_input_description"
     const val LOCALE_COMMAND_SUCCESS = "locale_command_success"

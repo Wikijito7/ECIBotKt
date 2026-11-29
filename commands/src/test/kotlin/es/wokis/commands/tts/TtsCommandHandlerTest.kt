@@ -45,7 +45,7 @@ class TtsCommandHandlerTest {
                 )
             }
             coVerify(exactly = 0) { actions.isVoiceAvailable(any()) }
-            coVerify(exactly = 0) { actions.loadTts(any(), any()) }
+            coVerify(exactly = 0) { actions.loadTts(any(), any(), any()) }
         }
     }
 
@@ -59,7 +59,7 @@ class TtsCommandHandlerTest {
             responder.respond(CommandResponse(localization.english(PlayerMessageKeys.ERROR_NO_GUILD)))
         }
         coVerify(exactly = 0) { actions.isVoiceAvailable(any()) }
-        coVerify(exactly = 0) { actions.loadTts(any(), any()) }
+        coVerify(exactly = 0) { actions.loadTts(any(), any(), any()) }
     }
 
     @Test
@@ -72,21 +72,23 @@ class TtsCommandHandlerTest {
         coVerify(exactly = 1) {
             responder.respond(CommandResponse(localization.english(PlayerMessageKeys.ERROR_NO_VOICE_CHANNEL)))
         }
-        coVerify(exactly = 0) { actions.loadTts(any(), any()) }
+        coVerify(exactly = 0) { actions.loadTts(any(), any(), any()) }
     }
 
     @Test
     fun `Given a voice caller with text When tts runs Then confirm and queue the text after the reply`() = runTest {
         val responder = strictResponder()
         coEvery { actions.isVoiceAvailable(playerActor()) } returns true
-        coJustRun { actions.loadTts(any(), any()) }
+        coJustRun { actions.loadTts(any(), any(), any()) }
 
         handler.handle(commandContext(options = messageOptions("hola mundo")), responder)
 
-        coVerify(exactly = 1) { actions.loadTts(playerActor(), "hola mundo") }
+        coVerify(exactly = 1) {
+            actions.loadTts(playerActor(), "hola mundo", "TTS Message: hola mundo")
+        }
         coVerifyOrder {
             responder.respond(CommandResponse(localization.english(PlayerMessageKeys.TTS_COMMAND_RESPONSE)))
-            actions.loadTts(playerActor(), "hola mundo")
+            actions.loadTts(playerActor(), "hola mundo", "TTS Message: hola mundo")
         }
     }
 
@@ -94,11 +96,31 @@ class TtsCommandHandlerTest {
     fun `Given text with spaces and special characters When tts runs Then forward the text unencoded to the port`() = runTest {
         val responder = strictResponder()
         coEvery { actions.isVoiceAvailable(playerActor()) } returns true
-        coJustRun { actions.loadTts(any(), any()) }
+        coJustRun { actions.loadTts(any(), any(), any()) }
 
         handler.handle(commandContext(options = messageOptions("hola mundo & adiós/¿qué?")), responder)
 
-        coVerify(exactly = 1) { actions.loadTts(playerActor(), "hola mundo & adiós/¿qué?") }
+        coVerify(exactly = 1) {
+            actions.loadTts(playerActor(), "hola mundo & adiós/¿qué?", "TTS Message: hola mundo & adiós/¿qué?")
+        }
+    }
+
+    @Test
+    fun `Given a long message When tts runs Then the track title carries the bounded preview`() = runTest {
+        val responder = strictResponder()
+        val longMessage = "Este mensaje es mucho más largo que treinta caracteres"
+        coEvery { actions.isVoiceAvailable(playerActor()) } returns true
+        coJustRun { actions.loadTts(any(), any(), any()) }
+
+        handler.handle(commandContext(options = messageOptions(longMessage)), responder)
+
+        coVerify(exactly = 1) {
+            actions.loadTts(
+                playerActor(),
+                longMessage,
+                "TTS Message: Este mensaje es mucho más larg…",
+            )
+        }
     }
 
     @Test
@@ -107,14 +129,20 @@ class TtsCommandHandlerTest {
         val spanish = LocaleCode("es-ES")
         val actor = playerActor(guildLocale = spanish)
         coEvery { actions.isVoiceAvailable(actor) } returns true
-        coJustRun { actions.loadTts(any(), any()) }
+        coJustRun { actions.loadTts(any(), any(), any()) }
 
         handler.handle(commandContext(guildLocale = spanish, options = messageOptions()), responder)
 
         coVerify(exactly = 1) {
             responder.respond(CommandResponse(localization.spanish(PlayerMessageKeys.TTS_COMMAND_RESPONSE)))
         }
-        coVerify(exactly = 1) { actions.loadTts(actor, "hola mundo") }
+        coVerify(exactly = 1) {
+            actions.loadTts(
+                actor,
+                "hola mundo",
+                localization.spanishFormat(PlayerMessageKeys.TTS_TRACK_TITLE, "hola mundo"),
+            )
+        }
     }
 
     private fun messageOptions(message: String = "hola mundo"): Map<String, String> =

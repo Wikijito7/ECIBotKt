@@ -28,7 +28,7 @@ class KokoroSourceManagerQueryParsingTest {
         // Then
         assertTrue(actual is KokoroAudioTrack)
         assertEquals("100% de descuento", actual.rawText)
-        assertEquals("TTS Message: 100% de descuento", actual.info.title)
+        assertEquals("100% de descuento", actual.info.title)
     }
 
     @Test
@@ -137,7 +137,7 @@ class KokoroSourceManagerQueryParsingTest {
         // Then
         assertTrue(actual is KokoroAudioTrack)
         assertEquals("second", actual.rawText)
-        assertEquals("TTS Message: second", actual.info.title)
+        assertEquals("second", actual.info.title)
     }
 
     @Test

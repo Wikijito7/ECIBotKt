@@ -91,6 +91,7 @@ internal class PlayerLocalizationFixture {
             PlayerMessageKeys.SOUNDS_EMBED_TITLE to "sounds title",
             PlayerMessageKeys.SOUNDS_EMBED_DESCRIPTION to "%d sounds available",
             PlayerMessageKeys.TTS_COMMAND_RESPONSE to "tts queued",
+            PlayerMessageKeys.TTS_TRACK_TITLE to "TTS Message: %s",
             PlayerMessageKeys.PAGINATED_EMBED_FOOTER to "Page %d out of %d",
             PlayerMessageKeys.PAGINATED_EMBED_PREVIOUS_BUTTON_LABEL to "previous label",
             PlayerMessageKeys.PAGINATED_EMBED_NEXT_BUTTON_LABEL to "next label",

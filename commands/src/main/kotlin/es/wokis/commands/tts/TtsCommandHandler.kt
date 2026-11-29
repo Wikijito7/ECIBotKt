@@ -5,11 +5,13 @@ import es.wokis.commands.neutral.CommandHandler
 import es.wokis.commands.neutral.CommandResponder
 import es.wokis.commands.player.AudioContentActionsPort
 import es.wokis.commands.player.PlayerCommandDefinitions
+import es.wokis.commands.player.message
 import es.wokis.commands.player.requireVoiceActor
 import es.wokis.commands.player.respondLocalized
 import es.wokis.commands.player.respondLocalizedFormat
 import es.wokis.localization.GuildLocalizationService
 import es.wokis.localization.PlayerMessageKeys
+import es.wokis.player.engine.source.ttsTextPreview
 
 /** Neutral `/tts`, mirroring Kord: the text is queued as generated speech. */
 class TtsCommandHandler(
@@ -34,6 +36,11 @@ class TtsCommandHandler(
 
         val actor = responder.requireVoiceActor(context, actions, localizationService) ?: return
         responder.respondLocalized(localizationService, PlayerMessageKeys.TTS_COMMAND_RESPONSE, context)
-        actions.loadTts(actor, message)
+        val trackName = localizationService.message(
+            PlayerMessageKeys.TTS_TRACK_TITLE,
+            context,
+            ttsTextPreview(message),
+        )
+        actions.loadTts(actor, message, trackName)
     }
 }

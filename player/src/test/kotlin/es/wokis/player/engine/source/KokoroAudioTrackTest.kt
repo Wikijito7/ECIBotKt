@@ -21,7 +21,7 @@ class KokoroAudioTrackTest {
     fun `Given a KokoroAudioTrack When getSourceManager is called Then return KokoroSourceManager`() {
         // Given
         val trackInfo = AudioTrackInfo(
-            "TTS Message: Hello",
+            "Hello",
             "Kokoro",
             Long.MAX_VALUE,
             "kokoro://?text=Hello",
@@ -44,7 +44,7 @@ class KokoroAudioTrackTest {
     fun `Given a KokoroAudioTrack When track is created Then have correct default properties`() {
         // Given
         val trackInfo = AudioTrackInfo(
-            "TTS Message: Hello",
+            "Hello",
             "Kokoro",
             Long.MAX_VALUE,
             "kokoro://?text=Hello",
@@ -70,7 +70,7 @@ class KokoroAudioTrackTest {
     fun `Given a KokoroAudioTrack When track properties are set Then properties are stored correctly`() {
         // Given
         val trackInfo = AudioTrackInfo(
-            "TTS Message: Hello",
+            "Hello",
             "Kokoro",
             Long.MAX_VALUE,
             "kokoro://?text=Hello",
@@ -101,7 +101,7 @@ class KokoroAudioTrackTest {
     fun `Given a KokoroAudioTrack When track info contains special characters in text Then store them correctly`() {
         // Given
         val trackInfo = AudioTrackInfo(
-            "TTS Message: Special",
+            "Special",
             "Kokoro",
             Long.MAX_VALUE,
             "kokoro://?text=Special",
@@ -124,7 +124,7 @@ class KokoroAudioTrackTest {
     fun `Given a KokoroAudioTrack When track info is accessed Then return correct info`() {
         // Given
         val trackInfo = AudioTrackInfo(
-            "TTS Message: Hello",
+            "Hello",
             "Kokoro",
             Long.MAX_VALUE,
             "kokoro://?text=Hello",
@@ -137,7 +137,7 @@ class KokoroAudioTrackTest {
         val track = KokoroAudioTrack(trackInfo, sourceManager)
 
         // When/Then
-        assertEquals("TTS Message: Hello", track.info.title)
+        assertEquals("Hello", track.info.title)
         assertEquals("Kokoro", track.info.author)
         assertEquals(Long.MAX_VALUE, track.info.length)
         assertEquals("kokoro://?text=Hello", track.info.identifier)
@@ -149,7 +149,7 @@ class KokoroAudioTrackTest {
         // Given
         val trackInfo =
             AudioTrackInfo(
-                "TTS Message: Hello",
+                "Hello",
                 "Kokoro",
                 Long.MAX_VALUE,
                 "kokoro://?text=Hello",
@@ -186,7 +186,7 @@ class KokoroAudioTrackTest {
         // Given
         val trackInfo =
             AudioTrackInfo(
-                "TTS Message: Hello",
+                "Hello",
                 "Kokoro",
                 Long.MAX_VALUE,
                 "kokoro://?text=Hello",
@@ -225,7 +225,7 @@ class KokoroAudioTrackTest {
     fun `Given a KokoroAudioTrack When process with empty baseUrl Then throw IllegalStateException`() {
         // Given
         val trackInfo = AudioTrackInfo(
-            "TTS Message: Hello",
+            "Hello",
             "Kokoro",
             Long.MAX_VALUE,
             "kokoro://?text=Hello",
