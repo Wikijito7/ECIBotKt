@@ -73,7 +73,10 @@ internal object LavaAudioPlayerManagers {
             // Registered before the v2 YouTube provider so the shared `ytsearch:` prefix resolves
             // through yt-dlp instead of the fragile YouTube clients. The v2 provider (with its
             // OAuth, remote cipher and Tv + TV Simply + Web + Music client chain) stays registered
-            // as the in-process counterpart and remains in charge whenever yt-dlp yields no item.
+            // as the in-process counterpart and takes over only when yt-dlp throws (missing
+            // binary, bot check, broken extraction). yt-dlp's own empty-result path is NOT a
+            // fall-through: the base manager returns a non-null NO_TRACK there, which ends the
+            // chain, so this ordering trades that edge case for the common subprocess failures.
             this.registerSourceManager(
                 YtdlpFallbackAudioSourceManager(
                     YTDLP_PATH,
