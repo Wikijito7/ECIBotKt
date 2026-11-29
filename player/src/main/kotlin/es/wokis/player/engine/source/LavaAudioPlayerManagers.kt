@@ -5,7 +5,6 @@ import com.github.topi314.lavasrc.mirror.DefaultMirroringAudioTrackResolver
 import com.github.topi314.lavasrc.mirror.MirroringAudioSourceManager
 import com.github.topi314.lavasrc.spotify.SpotifySourceManager
 import com.github.topi314.lavasrc.tidal.TidalSourceManager
-import com.github.topi314.lavasrc.ytdlp.YtdlpAudioSourceManager
 import com.sedmelluq.discord.lavaplayer.player.AudioPlayerManager
 import com.sedmelluq.discord.lavaplayer.player.DefaultAudioPlayerManager
 import com.sedmelluq.discord.lavaplayer.source.AudioSourceManagers
@@ -76,7 +75,7 @@ internal object LavaAudioPlayerManagers {
             // OAuth, remote cipher and Tv + TV Simply + Web + Music client chain) stays registered
             // as the in-process counterpart and remains in charge whenever yt-dlp yields no item.
             this.registerSourceManager(
-                YtdlpAudioSourceManager(
+                YtdlpFallbackAudioSourceManager(
                     YTDLP_PATH,
                     YTDLP_SEARCH_LIMIT,
                     YTDLP_MIX_PLAYLIST_LOAD_LIMIT,
