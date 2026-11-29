@@ -15,7 +15,9 @@ import es.wokis.player.engine.config.SpotifySourceConfig
 import es.wokis.player.engine.config.TidalSourceConfig
 import es.wokis.player.engine.config.YoutubeSourceConfig
 import es.wokis.player.engine.source.LavaAudioPlayerManagers
+import es.wokis.player.engine.source.YtdlpFallbackAudioSourceManager
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertDoesNotThrow
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -125,7 +127,17 @@ class PlayerSourceConfigurationTest {
             val youtube = sources.filterIsInstance<YoutubeAudioSourceManager>().single()
 
             // Then
+            // The registered provider must be the fall-through wrapper, not the raw yt-dlp
+            // manager: the raw one rethrows a RuntimeException and aborts the chain before the
+            // Tv OAuth client below ever gets the reference.
+            assertIs<YtdlpFallbackAudioSourceManager>(ytdlp)
             assertEquals(sources.indexOf(ytdlp) + 1, sources.indexOf(youtube))
+            // Both providers report the same source name, so `sourceNames` contains "youtube"
+            // twice and a lookup by name resolves to yt-dlp. Registration order is the only thing
+            // that keeps the v2 provider reachable, hence the class-based filters everywhere else.
+            assertEquals("youtube", ytdlp.sourceName)
+            assertEquals(ytdlp.sourceName, youtube.sourceName)
+            assertEquals(2, sources.count { it.sourceName == "youtube" })
         } finally {
             manager.shutdown()
         }
@@ -189,6 +201,30 @@ class PlayerSourceConfigurationTest {
     @Test
     fun `Given YouTube with a whitespace only OAuth token When the source graph is built Then no refresh token is installed`() {
         assertBlankTokenIsSkipped(oauth2Token = WHITESPACE_OAUTH_TOKEN)
+    }
+
+    @Test
+    fun `Given YouTube with a blank OAuth token When the graph is built Then it does not throw and TV leads the OAuth clients`() {
+        // Given / When
+        // A blank token used to be forwarded to useOauth2 regardless, and because Tv was not in
+        // the client chain the handler warned about OAuth without any OAuth-compatible client.
+        val manager = assertDoesNotThrow {
+            LavaAudioPlayerManagers.create(
+                PlayerSourcesConfig(youtube = YoutubeSourceConfig(enabled = true, oauth2Token = BLANK_OAUTH_TOKEN)),
+            )
+        }
+
+        try {
+            // Then
+            val youtube = manager.sourceManagers.filterIsInstance<YoutubeAudioSourceManager>().single()
+            val tv = assertNotNull(youtube.getClient(Tv::class.java))
+
+            assertTrue(youtube.clients.first() is Tv)
+            assertTrue(tv.supportsOAuth())
+            assertNull(youtube.getOauth2RefreshToken())
+        } finally {
+            manager.shutdown()
+        }
     }
 
     @Test
