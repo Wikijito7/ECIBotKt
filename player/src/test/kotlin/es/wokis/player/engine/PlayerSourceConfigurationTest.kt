@@ -400,7 +400,8 @@ class PlayerSourceConfigurationTest {
         const val WHITESPACE_OAUTH_TOKEN = " \t\n "
 
         // Mirrors the pinned yt-dlp arguments in LavaAudioPlayerManagers: the same array is used for
-        // load and playback, and it carries the no-PO-token clients that produced playable streams.
+        // load and playback. Only `visionos` is left: it is the single client that still resolves
+        // playable streams without a PO token, so the pin must not drift back to a client list.
         val EXPECTED_YTDLP_ARGS = arrayOf(
             "-q",
             "--no-warnings",
@@ -408,7 +409,7 @@ class PlayerSourceConfigurationTest {
             "bestaudio",
             "-J",
             "--extractor-args",
-            "youtube:player_client=tv_samsung,visionos,web_embedded",
+            "youtube:player_client=visionos",
         )
     }
 }
