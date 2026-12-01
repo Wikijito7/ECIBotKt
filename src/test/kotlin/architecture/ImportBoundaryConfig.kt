@@ -47,28 +47,20 @@ object ImportBoundaryConfigs {
         SourceRootRule("jda-runtime/src/test/kotlin", SourceModule.JDA_RUNTIME),
     )
 
-    private val SPIKE_ROOTS = listOf(
-        SourceRootRule("spikes/jda-dave/src/main/kotlin", SourceModule.SPIKE),
-        SourceRootRule("spikes/jda-dave/src/test/kotlin", SourceModule.SPIKE),
-    )
-
     /**
-     * Phase 2 scans the current production modules and explicitly excludes the
-     * separately built `spikes/jda-dave` spike.
+     * Phase 2 scans the current production modules in their legacy Kord state.
      */
     fun phase2(): ImportBoundaryConfig = ImportBoundaryConfig(
         mode = ScanMode.PHASE_2,
         roots = PHASE_2_ROOTS,
-        excludedRoots = SPIKE_ROOTS.map { it.path },
     )
 
     /**
-     * Phase 6 removes the root Kord exception. The optional spike row keeps its
-     * separate non-production `spike.jdadave` allowance when the spike exists.
+     * Phase 6 removes the root Kord exception, so every gateway-facing vendor
+     * import must live inside the declared :jda-runtime adapter packages.
      */
-    fun phase6(includeSpike: Boolean = true): ImportBoundaryConfig = ImportBoundaryConfig(
+    fun phase6(): ImportBoundaryConfig = ImportBoundaryConfig(
         mode = ScanMode.PHASE_6,
-        roots = PHASE_2_ROOTS + if (includeSpike) SPIKE_ROOTS else emptyList(),
-        excludedRoots = emptyList(),
+        roots = PHASE_2_ROOTS,
     )
 }
