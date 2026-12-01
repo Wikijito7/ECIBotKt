@@ -111,6 +111,34 @@ class JdaPlayerRuntimeSelfVoiceTest {
         }
 
     @Test
+    fun `Given our own voice close already stopped the engine When the leave is reported again Then do not stop twice`() =
+        runTest {
+            val fixture = SelfVoiceFixture(testScheduler)
+            try {
+                assertTrue(
+                    fixture.runtime.connect(fixture.guild, fixture.channel),
+                    "the fixture must own a session",
+                )
+
+                // Our own leave: stop the engine and close the session through the adapter.
+                fixture.runtime.handleSelfVoiceDisconnected(fixture.guild)
+                advanceUntilIdle()
+                coVerify(exactly = 1) { fixture.engine.stop() }
+                verify(exactly = 1) { fixture.audioManager.closeAudioConnection() }
+
+                // When: JDA reports the same self leave again, it is our own expected close.
+                fixture.runtime.handleSelfVoiceDisconnected(fixture.guild)
+                advanceUntilIdle()
+
+                // Then: the consumed self leave must not stop a fresh engine state twice.
+                coVerify(exactly = 1) { fixture.engine.stop() }
+                verify(exactly = 1) { fixture.audioManager.closeAudioConnection() }
+            } finally {
+                fixture.close()
+            }
+        }
+
+    @Test
     fun `Given a guild without a player When the bot leaves voice Then do nothing`() = runTest {
         val fixture = SelfVoiceFixture(testScheduler)
         try {

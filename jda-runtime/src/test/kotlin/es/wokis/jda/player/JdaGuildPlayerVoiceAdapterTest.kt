@@ -3,14 +3,24 @@ package es.wokis.jda.player
 import es.wokis.jda.voice.JdaAudioSendHandler
 import es.wokis.player.engine.audio.PlayerAudioState
 import es.wokis.player.engine.event.PlayerEvent
+import es.wokis.player.engine.model.PlayerSnapshot
+import es.wokis.player.engine.model.PlayerTrack
 import io.mockk.clearMocks
+import io.mockk.every
 import io.mockk.verify
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import java.util.concurrent.CountDownLatch
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNotSame
@@ -147,5 +157,91 @@ internal class JdaGuildPlayerVoiceAdapterTest : PlayerVoiceAdapterTestSupport() 
         verify(exactly = 1) { fixture.audioManager.openAudioConnection(fixture.channel) }
         assertTrue(fixture.streams.size >= 2)
         assertTrue(fixture.streams.first().closeCalls > 0, "the drained stream must be released")
+    }
+
+    @Test
+    fun `Given a newer session installed When a stale stopped arrives Then keep the fresh voice session`() = runTest {
+        // Given: a live session owned by the adapter, and a fresh connect queued on the serial dispatcher.
+        val fixture = voiceFixture(serialDispatcherOverride = StandardTestDispatcher(testScheduler))
+        val received = mutableListOf<PlayerEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            fixture.adapter.events.collect { received += it }
+        }
+        runCurrent()
+        launch(start = CoroutineStart.UNDISPATCHED) { fixture.adapter.connect(fixture.channel) }
+        runCurrent()
+        assertNotNull(fixture.installedHandler)
+        clearMocks(fixture.audioManager, answers = false)
+        fixture.order.clear()
+
+        // The fresh connect is queued but has not installed its pipeline yet (generation is still old).
+        val fresh = launch(start = CoroutineStart.UNDISPATCHED) { fixture.adapter.connect(fixture.channel) }
+
+        // When: a stale Stopped is collected before that connect installs, then both run in order.
+        assertTrue(fixture.events.tryEmit(PlayerEvent.Stopped))
+        runCurrent()
+
+        // Then: the connect installs a newer generation and the stale stop must not close it.
+        verify(exactly = 0) { fixture.audioManager.closeAudioConnection() }
+        assertEquals(emptyList<String>(), fixture.order, "the stale stop must not close or reopen the fresh session")
+        assertNotNull(fixture.installedHandler, "the fresh pipeline must stay installed")
+        assertTrue((requireNotNull(fixture.installedHandler) as JdaAudioSendHandler).canProvide())
+        assertTrue(fixture.streams.size >= 2, "the fresh connect must install a new stream")
+        assertEquals(listOf<PlayerEvent>(PlayerEvent.Stopped), received, "the stop must still be fanned out")
+        fresh.join()
+    }
+
+    @Test
+    fun `Given a stopped event disconnected the session When the self leave is consumed Then it reports once`() = runTest {
+        val fixture = voiceFixture()
+        fixture.adapter.connect(fixture.channel)
+
+        fixture.events.emit(PlayerEvent.Stopped)
+        advanceUntilIdle()
+
+        verify(exactly = 1) { fixture.audioManager.closeAudioConnection() }
+        assertTrue(fixture.adapter.consumeExpectedSelfLeave(), "the adapter's own close must be reported once")
+        assertFalse(fixture.adapter.consumeExpectedSelfLeave(), "a consumed self leave must not repeat")
+    }
+
+    @Test
+    fun `Given a fresh load raced a stop When disconnectIfIdle runs Then keep the live session`() = runTest {
+        val fixture = voiceFixture()
+        fixture.adapter.connect(fixture.channel)
+        clearMocks(fixture.audioManager, answers = false)
+        every { fixture.engine.snapshot() } returns PlayerSnapshot(hasActiveTrack = true)
+
+        fixture.adapter.disconnectIfIdle()
+
+        verify(exactly = 0) { fixture.audioManager.closeAudioConnection() }
+        assertNotNull(fixture.installedHandler, "an active track must keep the fresh voice session")
+    }
+
+    @Test
+    fun `Given a queued track raced a stop When disconnectIfIdle runs Then keep the live session`() = runTest {
+        val fixture = voiceFixture()
+        fixture.adapter.connect(fixture.channel)
+        clearMocks(fixture.audioManager, answers = false)
+        every { fixture.engine.snapshot() } returns PlayerSnapshot(
+            queue = listOf(PlayerTrack(identifier = "queued", title = "Queued", author = "Artist")),
+        )
+
+        fixture.adapter.disconnectIfIdle()
+
+        verify(exactly = 0) { fixture.audioManager.closeAudioConnection() }
+        assertNotNull(fixture.installedHandler)
+    }
+
+    @Test
+    fun `Given an idle engine When disconnectIfIdle runs Then close the session`() = runTest {
+        val fixture = voiceFixture()
+        fixture.adapter.connect(fixture.channel)
+        clearMocks(fixture.audioManager, answers = false)
+        every { fixture.engine.snapshot() } returns PlayerSnapshot()
+
+        fixture.adapter.disconnectIfIdle()
+
+        verify(exactly = 1) { fixture.audioManager.closeAudioConnection() }
+        assertNull(fixture.installedHandler, "an idle engine must release the voice session")
     }
 }

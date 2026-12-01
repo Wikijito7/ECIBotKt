@@ -1,24 +1,13 @@
 package es.wokis.player.engine
 
-import com.sedmelluq.discord.lavaplayer.filter.PcmFilterFactory
 import com.sedmelluq.discord.lavaplayer.player.AudioLoadResultHandler
-import com.sedmelluq.discord.lavaplayer.player.AudioPlayer
-import com.sedmelluq.discord.lavaplayer.player.AudioPlayerManager
-import com.sedmelluq.discord.lavaplayer.player.event.AudioEventListener
 import com.sedmelluq.discord.lavaplayer.player.event.TrackEndEvent
-import com.sedmelluq.discord.lavaplayer.source.AudioSourceManager
 import com.sedmelluq.discord.lavaplayer.tools.FriendlyException
 import com.sedmelluq.discord.lavaplayer.track.AudioPlaylist
-import com.sedmelluq.discord.lavaplayer.track.AudioTrack
 import com.sedmelluq.discord.lavaplayer.track.AudioTrackEndReason
-import com.sedmelluq.discord.lavaplayer.track.AudioTrackInfo
-import com.sedmelluq.discord.lavaplayer.track.playback.AudioFrame
-import com.sedmelluq.discord.lavaplayer.track.playback.MutableAudioFrame
 import es.wokis.player.engine.audio.PlayerAudioState
 import es.wokis.player.engine.event.PlayerEvent
-import io.mockk.Runs
 import io.mockk.every
-import io.mockk.just
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
@@ -668,136 +657,4 @@ class LavaPlayerEngineTest {
         val input: String,
         val handler: AudioLoadResultHandler,
     )
-
-    private suspend fun awaitUntil(timeoutMillis: Long = 2_000, condition: () -> Boolean) {
-        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
-        while (!condition()) {
-            if (System.nanoTime() > deadline) {
-                error("Condition was not met within ${timeoutMillis}ms")
-            }
-            delay(5)
-        }
-    }
-
-    private class EngineHarness : AutoCloseable {
-        val player = FakeAudioPlayer()
-        val manager: AudioPlayerManager = mockk()
-        private val tracks = mutableMapOf<String, AudioTrack>()
-        val engine: LavaPlayerEngine
-
-        init {
-            every { manager.createPlayer() } returns player
-            every { manager.shutdown() } just Runs
-            engine = LavaPlayerEngine(manager, ownsManager = true)
-            every { manager.loadItemOrdered(any(), any<String>(), any()) } answers {
-                val input = secondArg<String>()
-                val handler = thirdArg<com.sedmelluq.discord.lavaplayer.player.AudioLoadResultHandler>()
-                handler.trackLoaded(tracks.getValue(input))
-                CompletableFuture.completedFuture(null)
-            }
-            every { manager.loadItemSync(any<String>()) } answers {
-                tracks.getValue(firstArg())
-            }
-        }
-
-        fun track(
-            identifier: String,
-            title: String = identifier,
-            positionProvider: () -> Long = { 0L },
-        ): AudioTrack {
-            val info =
-                AudioTrackInfo(title, "author", 1_000L, identifier, false, "https://example/$identifier", null, null)
-            val sourceManager = mockk<AudioSourceManager> {
-                every { sourceName } returns "test"
-            }
-            val clone = mockk<AudioTrack>()
-            every { clone.info } returns info
-            every { clone.identifier } returns identifier
-            every { clone.position } returns 0L
-            every { clone.sourceManager } returns sourceManager
-            val track = mockk<AudioTrack>()
-            every { track.info } returns info
-            every { track.identifier } returns identifier
-            every { track.position } answers { positionProvider() }
-            every { track.duration } returns 1_000L
-            every { track.sourceManager } returns sourceManager
-            every { track.makeClone() } returns clone
-            tracks[identifier] = track
-            return track
-        }
-
-        override fun close() {
-            engine.close()
-        }
-    }
-}
-
-private class FakeAudioPlayer : AudioPlayer {
-    var currentTrack: AudioTrack? = null
-    var pausedState: Boolean = false
-    var destroyed: Boolean = false
-    val startedTracks = mutableListOf<AudioTrack>()
-    val listeners = mutableListOf<AudioEventListener>()
-    var frameProvider: () -> AudioFrame? = { null }
-    var provideCalls: Int = 0
-
-    override fun getPlayingTrack(): AudioTrack? = currentTrack
-
-    override fun playTrack(track: AudioTrack?) {
-        currentTrack = track
-    }
-
-    override fun startTrack(track: AudioTrack?, noInterrupt: Boolean): Boolean {
-        track ?: return false
-        startedTracks += track
-        currentTrack = track
-        return true
-    }
-
-    override fun stopTrack() {
-        currentTrack = null
-    }
-
-    override fun getVolume(): Int = 100
-
-    override fun setVolume(volume: Int) = Unit
-
-    override fun setFilterFactory(factory: PcmFilterFactory?) = Unit
-
-    override fun setFrameBufferDuration(duration: Int?) = Unit
-
-    override fun isPaused(): Boolean = pausedState
-
-    override fun setPaused(value: Boolean) {
-        pausedState = value
-    }
-
-    override fun destroy() {
-        destroyed = true
-        currentTrack = null
-    }
-
-    override fun addListener(listener: AudioEventListener) {
-        listeners += listener
-    }
-
-    override fun removeListener(listener: AudioEventListener) {
-        listeners -= listener
-    }
-
-    override fun checkCleanup(threshold: Long) = Unit
-
-    override fun provide(): AudioFrame? {
-        provideCalls++
-        return frameProvider()
-    }
-
-    override fun provide(timeout: Long, unit: TimeUnit): AudioFrame? {
-        provideCalls++
-        return frameProvider()
-    }
-
-    override fun provide(targetFrame: MutableAudioFrame): Boolean = false
-
-    override fun provide(targetFrame: MutableAudioFrame, timeout: Long, unit: TimeUnit): Boolean = false
 }

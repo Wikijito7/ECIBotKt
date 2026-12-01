@@ -554,6 +554,47 @@ class PlayerMessageCoordinatorTest {
         }
 
     @Test
+    fun `Given a refused session with a live track When connecting Then roll back the ghost track and announce`() =
+        coordinatorTest { fixture ->
+            coEvery { fixture.engine.loadAndPlayMultiple(listOf("track")) } coAnswers {
+                fixture.playback.value = PlayerPlaybackState(revision = 1, activeTrack = true)
+            }
+            coEvery { fixture.engine.stop() } returns true
+            fixture.snapshotValue = PlayerSnapshot(hasActiveTrack = true)
+            fixture.eventsPort.connectResult = false
+            fixture.recordCommand()
+
+            fixture.startPlayback("track")
+            advanceUntilIdle()
+
+            coVerify(exactly = 1) { fixture.engine.stop() }
+            assertEquals(
+                listOf(english(PlayerMessageKeys.PLAYER_VOICE_SESSION_REFUSED)),
+                fixture.sentTexts,
+            )
+        }
+
+    @Test
+    fun `Given a refused session and an idle engine When connecting Then do not stop the engine`() =
+        coordinatorTest { fixture ->
+            coEvery { fixture.engine.loadAndPlayMultiple(listOf("track")) } coAnswers {
+                fixture.playback.value = PlayerPlaybackState(revision = 1, activeTrack = true)
+            }
+            fixture.snapshotValue = PlayerSnapshot()
+            fixture.eventsPort.connectResult = false
+            fixture.recordCommand()
+
+            fixture.startPlayback("track")
+            advanceUntilIdle()
+
+            coVerify(exactly = 0) { fixture.engine.stop() }
+            assertEquals(
+                listOf(english(PlayerMessageKeys.PLAYER_VOICE_SESSION_REFUSED)),
+                fixture.sentTexts,
+            )
+        }
+
+    @Test
     fun `Given a started track whose connection throws When connecting Then announce the safe failure`() =
         coordinatorTest { fixture ->
             coEvery { fixture.engine.loadAndPlayMultiple(listOf("track")) } coAnswers {
