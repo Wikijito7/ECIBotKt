@@ -28,10 +28,12 @@ private const val COLUMN_LENGTH_LIMIT = 1024
 private val LEADING_MARKER = Regex("^[#*-]")
 
 /**
- * Pagination state one rendered radio page carries on its buttons.
+ * Pagination state one rendered radio page carries on its single action row.
  *
- * [query] is the search term for `/radio search` pages and null for `/radio list`, so each page
- * recomputes the same lookup Kord's `RadioSearchNameCommand`/`RadioSearchCountryCodeCommand` use.
+ * The previous/next pair also identifies the surface: [RadioPageSet] derives the matching
+ * first/last/go-to ids from it, so the row always carries ids of one page set. [query] is the
+ * search term for `/radio search` pages and null for `/radio list`, so each page recomputes the
+ * same lookup Kord's `RadioSearchNameCommand`/`RadioSearchCountryCodeCommand` use.
  */
 data class RadioPageRequest(
     val currentPage: Int,
@@ -84,18 +86,41 @@ private fun buildRadioColumn(names: List<String>, startIndex: Int, targetSize: I
  * The neutral component context only receives the payload, so the page travels with it. Splitting
  * on the `::` separator recovers the page and keeps the query intact, including a query containing
  * the separator itself.
+ *
+ * Navigation arrows carry the page they were rendered on. Jump controls (first, go-to and last)
+ * carry their absolute target page, so a stale click is clamped against the freshly reported page
+ * count instead of reading the rendered message.
  */
 internal fun radioPagePayload(page: Int, query: String?): String =
     if (query.isNullOrEmpty()) page.toString() else "$page$PAYLOAD_SEPARATOR$query"
 
 /** 1-based page encoded in a radio payload; the first page when absent or malformed. */
 internal fun radioPageFromPayload(payload: String?): Int =
+    radioPageOrNullFromPayload(payload) ?: FIRST_RADIO_PAGE
+
+/** 1-based page encoded in a radio payload, or null when the payload is absent or malformed. */
+internal fun radioPageOrNullFromPayload(payload: String?): Int? =
     payload?.substringBefore(PAYLOAD_SEPARATOR)?.toIntOrNull()?.takeIf { it >= FIRST_RADIO_PAGE }
-        ?: FIRST_RADIO_PAGE
 
 /** Search term encoded in a radio payload, or null when the payload carries none. */
 internal fun radioQueryFromPayload(payload: String?): String? =
     payload?.substringAfter(PAYLOAD_SEPARATOR, "")?.takeIf(String::isNotEmpty)
+
+/** Clamps [page] into `1..pageCount`, tolerating a malformed page count below the first page. */
+internal fun coerceRadioPage(page: Int, pageCount: Int): Int =
+    page.coerceIn(FIRST_RADIO_PAGE, pageCount.coerceAtLeast(FIRST_RADIO_PAGE))
+
+/**
+ * Target page of a first/last click: the absolute page the button carried, clamped into the
+ * freshly reported page count. A missing or malformed payload falls back to the clicked boundary
+ * instead of teleporting a crafted last click to the first page.
+ */
+internal fun radioBoundaryTarget(first: Boolean, payload: String?, pageCount: Int): Int {
+    if (first) return FIRST_RADIO_PAGE
+
+    val requested = radioPageOrNullFromPayload(payload) ?: pageCount
+    return coerceRadioPage(requested, pageCount)
+}
 
 /** Country-code pages: Kord's field grouping is applied per page, so each page stays inside limits. */
 internal fun radioCountryCodePages(countryCodes: List<String>): List<List<String>> =

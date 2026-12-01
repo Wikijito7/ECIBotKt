@@ -73,6 +73,28 @@ class ImportBoundaryPolicyTest {
     }
 
     @Test
+    fun `Given the Phase 2 and Phase 6 configurations When their roots are compared Then both cover the same modules`() {
+        val phase2 = ImportBoundaryConfigs.phase2()
+        val phase6 = ImportBoundaryConfigs.phase6()
+        val expectedModules = setOf(
+            SourceModule.ROOT,
+            SourceModule.CORE,
+            SourceModule.CONFIGURATION,
+            SourceModule.LOCALE_PERSISTENCE,
+            SourceModule.PLAYER,
+            SourceModule.COMMANDS,
+            SourceModule.JDA_RUNTIME,
+        )
+
+        assertEquals(phase2.roots, phase6.roots)
+        assertEquals(expectedModules, phase2.roots.map { it.module }.toSet())
+        assertEquals(emptyList(), phase2.excludedRoots)
+        assertEquals(emptyList(), phase6.excludedRoots)
+        assertEquals(ScanMode.PHASE_2, phase2.mode)
+        assertEquals(ScanMode.PHASE_6, phase6.mode)
+    }
+
+    @Test
     fun `Given a semicolon inside a backtick identifier When evaluated Then it is not Kord and the following vendor import is denied`() {
         val header = KotlinFileHeaderParser.parse(
             "import dev.`kord;legacy`.core.Type; import net.dv8tion.jda.api.JDA\n",
@@ -134,21 +156,6 @@ class ImportBoundaryPolicyTest {
             }
         }
 
-        // Phase 2 explicitly excludes the spike, so its module row fails closed.
-        vendorImports.forEach { vendorImport ->
-            add(
-                PolicyCase(
-                    "P2 spike ${vendorImport.vendor} denied",
-                    ScanMode.PHASE_2,
-                    SourceModule.SPIKE,
-                    "spike.jdadave",
-                    vendorImport.importName,
-                    false,
-                    vendorImport.vendor,
-                ),
-            )
-        }
-
         addAll(normalizationCases(ScanMode.PHASE_2))
         addAll(nonVendorCases())
     }
@@ -190,20 +197,6 @@ class ImportBoundaryPolicyTest {
                 add(jdaRuntimeDeniedPhase6(vendorImport, "other.pkg"))
                 add(jdaRuntimeDeniedPhase6(vendorImport, "es.wokis.jdaextra"))
                 add(jdaRuntimeDeniedPhase6(vendorImport, null))
-            }
-        }
-
-        // Phase 6 retained spike: Kord denied; other vendors only in spike.jdadave/subpackages.
-        vendorImports.forEach { vendorImport ->
-            if (vendorImport.vendor == VendorFamily.KORD) {
-                add(spikeDeniedPhase6(vendorImport, "spike.jdadave"))
-            } else {
-                add(spikeAllowedPhase6(vendorImport, "spike.jdadave"))
-                add(spikeAllowedPhase6(vendorImport, "spike.jdadave.sub"))
-                add(spikeDeniedPhase6(vendorImport, "spike.other"))
-                add(spikeDeniedPhase6(vendorImport, "spike.jdadaveextra"))
-                add(spikeDeniedPhase6(vendorImport, "es.wokis.jda"))
-                add(spikeDeniedPhase6(vendorImport, null))
             }
         }
 
@@ -312,28 +305,6 @@ class ImportBoundaryPolicyTest {
             "P6 jda-runtime ${vendorImport.vendor} denied in ${packageName ?: "missing package"}",
             ScanMode.PHASE_6,
             SourceModule.JDA_RUNTIME,
-            packageName,
-            vendorImport.importName,
-            false,
-            vendorImport.vendor,
-        )
-
-    private fun spikeAllowedPhase6(vendorImport: VendorImport, packageName: String): PolicyCase =
-        PolicyCase(
-            "P6 spike ${vendorImport.vendor} allowed in $packageName",
-            ScanMode.PHASE_6,
-            SourceModule.SPIKE,
-            packageName,
-            vendorImport.importName,
-            true,
-            vendorImport.vendor,
-        )
-
-    private fun spikeDeniedPhase6(vendorImport: VendorImport, packageName: String?): PolicyCase =
-        PolicyCase(
-            "P6 spike ${vendorImport.vendor} denied in ${packageName ?: "missing package"}",
-            ScanMode.PHASE_6,
-            SourceModule.SPIKE,
             packageName,
             vendorImport.importName,
             false,

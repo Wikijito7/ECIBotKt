@@ -9,7 +9,7 @@ import es.wokis.message.ComponentId
  * Neutral `/radio list` pagination.
  *
  * The page travels on the clicked button, so the target page is recomputed from the payload. One
- * instance exists per direction.
+ * instance exists per direction of the [RadioPageSet.LIST] page set.
  */
 class RadioListPaginationHandler(
     override val id: ComponentId,
@@ -17,10 +17,11 @@ class RadioListPaginationHandler(
     private val viewFactory: RadioMessageViewFactory,
 ) : ComponentHandler {
 
-    private val forward: Boolean = id == ComponentId.RADIO_LIST_NEXT
+    private val pageSet: RadioPageSet = RadioPageSet.LIST
+    private val forward: Boolean = id == pageSet.next
 
     init {
-        require(id == ComponentId.RADIO_LIST_PREVIOUS || id == ComponentId.RADIO_LIST_NEXT) {
+        require(id in pageSet.paginationIds) {
             "Radio list pagination handles only the radio list previous/next ids"
         }
     }
@@ -37,8 +38,8 @@ class RadioListPaginationHandler(
                 request = RadioPageRequest(
                     currentPage = page?.currentPage ?: FIRST_RADIO_PAGE,
                     pageCount = page?.maxPage ?: FIRST_RADIO_PAGE,
-                    previous = ComponentId.RADIO_LIST_PREVIOUS,
-                    next = ComponentId.RADIO_LIST_NEXT,
+                    previous = pageSet.previous,
+                    next = pageSet.next,
                 ),
                 guildId = context.guildId,
                 guildDefaultLocale = context.guildLocale,

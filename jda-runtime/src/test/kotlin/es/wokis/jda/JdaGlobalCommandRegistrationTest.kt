@@ -175,15 +175,15 @@ class JdaGlobalCommandRegistrationTest {
     }
 
     @Test
-    fun `Given a ready runtime When listeners are registered Then all five are present`() {
+    fun `Given a ready runtime When listeners are registered Then all seven are present`() {
         val fixture = RegistrationFixture(guildIds = listOf(FIRST_GUILD_ID))
 
         fixture.run()
 
         assertEquals(
-            6,
+            7,
             fixture.listeners.size,
-            "the three routers, the purger, the self voice-state listener and the chat message listener",
+            "the four routers, the purger, the self voice-state listener and the chat message listener",
         )
         assertTrue(
             fixture.listeners.any { it is JdaGuildCommandPurger },

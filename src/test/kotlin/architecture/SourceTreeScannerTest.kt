@@ -376,7 +376,7 @@ class SourceTreeScannerTest {
     }
 
     @Test
-    fun `Given nested project spike and cache outputs When scanned Then traversal prunes them`(@TempDir tempDir: Path) {
+    fun `Given nested project build and cache outputs When scanned Then traversal prunes them`(@TempDir tempDir: Path) {
         writeKotlinFile(tempDir, "app/src/main/kotlin/Valid.kt", "package app\n")
         writeKotlinFile(
             tempDir,
@@ -385,13 +385,13 @@ class SourceTreeScannerTest {
         )
         writeKotlinFile(
             tempDir,
-            "spikes/jda-dave/build/generated/Generated.kt",
+            "tools/cli/build/generated/Generated.kt",
             "package generated\nimport net.dv8tion.jda.api.JDA\n",
         )
         writeKotlinFile(tempDir, "app/.gradle/cache/Cached.kt", "package cache\nimport dev.kord.core.Kord\n")
         writeKotlinFile(tempDir, "app/.git/objects/Secret.kt", "package git\nimport moe.kyokobot.libdave.DaveSession\n")
         writeKotlinFile(tempDir, "services/api/build.gradle.kts", "plugins {}\n")
-        writeKotlinFile(tempDir, "spikes/jda-dave/build.gradle.kts", "plugins {}\n")
+        writeKotlinFile(tempDir, "tools/cli/build.gradle.kts", "plugins {}\n")
         Files.writeString(tempDir.resolve("app/build.gradle.kts"), "plugins {}\n")
         val config = ImportBoundaryConfig(
             mode = ScanMode.PHASE_2,
@@ -480,32 +480,6 @@ class SourceTreeScannerTest {
             assertTrue(report.completenessProblems.none { it.message.contains("overlaps") }, report.failureSummary())
             assertTrue(report.isClean, report.failureSummary())
         }
-    }
-
-    @Test
-    fun `Given the spike source root When scanning Phase 2 and Phase 6 Then exclusion and spike allowance differ`(
-        @TempDir tempDir: Path
-    ) {
-        writeKotlinFile(
-            tempDir,
-            "spikes/jda-dave/src/main/kotlin/spike/jdadave/Voice.kt",
-            "package spike.jdadave\nimport net.dv8tion.jda.api.JDA\n",
-        )
-        writeKotlinFile(
-            tempDir,
-            "spikes/jda-dave/src/main/kotlin/spike/other/Other.kt",
-            "package spike.other\nimport net.dv8tion.jda.api.JDA\n",
-        )
-
-        val phase2 = SourceTreeScanner(tempDir, ImportBoundaryConfigs.phase2()).scan()
-
-        assertTrue(phase2.isClean, phase2.failureSummary())
-
-        val phase6 = SourceTreeScanner(tempDir, ImportBoundaryConfigs.phase6()).scan()
-
-        assertTrue(phase6.completenessProblems.isEmpty(), phase6.failureSummary())
-        assertEquals(1, phase6.violations.size)
-        assertEquals("spikes/jda-dave/src/main/kotlin/spike/other/Other.kt", phase6.violations.single().file)
     }
 
     @Test

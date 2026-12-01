@@ -2,6 +2,7 @@ package es.wokis.jda.player
 
 import es.wokis.commands.radio.RadioCommandDefinitions
 import es.wokis.commands.radio.RadioCommandHandler
+import es.wokis.commands.radio.RadioPageSet
 import es.wokis.localization.GuildLocalizationService
 import es.wokis.message.ComponentId
 
@@ -18,22 +19,27 @@ internal class JdaRadioCommand(
 ) : JdaNeutralPlayerCommand(handler, RadioCommandDefinitions.radio(localizationService))
 
 /** Component-id pairs the radio component router must handle. */
-internal val RADIO_LIST_PAGINATION_IDS: List<ComponentId> = listOf(
-    ComponentId.RADIO_LIST_PREVIOUS,
-    ComponentId.RADIO_LIST_NEXT,
-)
+internal val RADIO_LIST_PAGINATION_IDS: List<ComponentId> = RadioPageSet.LIST.paginationIds
 
-internal val RADIO_SEARCH_NAME_PAGINATION_IDS: List<ComponentId> = listOf(
-    ComponentId.RADIO_SEARCH_NAME_PREVIOUS,
-    ComponentId.RADIO_SEARCH_NAME_NEXT,
-)
+internal val RADIO_SEARCH_NAME_PAGINATION_IDS: List<ComponentId> = RadioPageSet.SEARCH_NAME.paginationIds
 
-internal val RADIO_SEARCH_COUNTRY_CODE_PAGINATION_IDS: List<ComponentId> = listOf(
-    ComponentId.RADIO_SEARCH_COUNTRY_CODE_PREVIOUS,
-    ComponentId.RADIO_SEARCH_COUNTRY_CODE_NEXT,
-)
+internal val RADIO_SEARCH_COUNTRY_CODE_PAGINATION_IDS: List<ComponentId> =
+    RadioPageSet.SEARCH_COUNTRY_CODE.paginationIds
 
-internal val RADIO_COUNTRY_CODES_PAGINATION_IDS: List<ComponentId> = listOf(
-    ComponentId.RADIO_COUNTRYCODES_PREVIOUS,
-    ComponentId.RADIO_COUNTRYCODES_NEXT,
-)
+internal val RADIO_COUNTRY_CODES_PAGINATION_IDS: List<ComponentId> = RadioPageSet.COUNTRY_CODES.paginationIds
+
+/** First/last/go-to ids of the plain `/radio list` page set. */
+internal val RADIO_LIST_JUMP_IDS: List<ComponentId> = RadioPageSet.LIST.jumpIds
+
+/** First/last/go-to ids of the `/radio search name` page set. */
+internal val RADIO_SEARCH_NAME_JUMP_IDS: List<ComponentId> = RadioPageSet.SEARCH_NAME.jumpIds
+
+/** First/last/go-to ids of the `/radio search countrycode` page set. */
+internal val RADIO_SEARCH_COUNTRY_CODE_JUMP_IDS: List<ComponentId> =
+    RadioPageSet.SEARCH_COUNTRY_CODE.jumpIds
+
+/** First/last/go-to ids of the `/radio countrycodes` page set. */
+internal val RADIO_COUNTRY_CODES_JUMP_IDS: List<ComponentId> = RadioPageSet.COUNTRY_CODES.jumpIds
+
+/** Every go-to id that opens the radio page modal. */
+internal val RADIO_GOTO_JUMP_IDS: List<ComponentId> = RadioPageSet.entries.map { it.goto }

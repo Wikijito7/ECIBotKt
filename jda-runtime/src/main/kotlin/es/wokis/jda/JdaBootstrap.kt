@@ -4,6 +4,7 @@ import es.wokis.chat.ChatLinkProcessor
 import es.wokis.commands.disconnect.DisconnectCommandHandler
 import es.wokis.commands.locale.LocaleAutocompleteHandler
 import es.wokis.commands.locale.LocaleCommandHandler
+import es.wokis.commands.neutral.CommandHandler
 import es.wokis.commands.neutral.GuildCommandRegistrar
 import es.wokis.commands.next.NextCommandHandler
 import es.wokis.commands.player.PlayerCommandController
@@ -14,8 +15,12 @@ import es.wokis.commands.queue.QueuePaginationHandler
 import es.wokis.commands.radio.RadioCatalogPort
 import es.wokis.commands.radio.RadioCommandHandler
 import es.wokis.commands.radio.RadioCountryCodeAutocompleteHandler
+import es.wokis.commands.radio.RadioCountryCodesBoundaryHandler
 import es.wokis.commands.radio.RadioCountryCodesCommandHandler
 import es.wokis.commands.radio.RadioCountryCodesPaginationHandler
+import es.wokis.commands.radio.RadioGotoButtonHandler
+import es.wokis.commands.radio.RadioGotoModalHandler
+import es.wokis.commands.radio.RadioJumpPaginationHandler
 import es.wokis.commands.radio.RadioListCommandHandler
 import es.wokis.commands.radio.RadioListPaginationHandler
 import es.wokis.commands.radio.RadioMessageViewFactory
@@ -43,6 +48,7 @@ import es.wokis.jda.command.JdaAutocompleteRouter
 import es.wokis.jda.command.JdaCommandRouter
 import es.wokis.jda.command.JdaComponentRouter
 import es.wokis.jda.command.JdaGuildCommandPurger
+import es.wokis.jda.command.JdaModalRouter
 import es.wokis.jda.command.purgeGuildCommands
 import es.wokis.jda.command.registerGlobalCommands
 import es.wokis.jda.message.JdaChatMessageListener
@@ -67,9 +73,14 @@ import es.wokis.jda.player.JdaSoundsCommand
 import es.wokis.jda.player.JdaTtsCommand
 import es.wokis.jda.player.PLAYER_BUTTON_IDS
 import es.wokis.jda.player.QUEUE_PAGINATION_IDS
+import es.wokis.jda.player.RADIO_COUNTRY_CODES_JUMP_IDS
 import es.wokis.jda.player.RADIO_COUNTRY_CODES_PAGINATION_IDS
+import es.wokis.jda.player.RADIO_GOTO_JUMP_IDS
+import es.wokis.jda.player.RADIO_LIST_JUMP_IDS
 import es.wokis.jda.player.RADIO_LIST_PAGINATION_IDS
+import es.wokis.jda.player.RADIO_SEARCH_COUNTRY_CODE_JUMP_IDS
 import es.wokis.jda.player.RADIO_SEARCH_COUNTRY_CODE_PAGINATION_IDS
+import es.wokis.jda.player.RADIO_SEARCH_NAME_JUMP_IDS
 import es.wokis.jda.player.RADIO_SEARCH_NAME_PAGINATION_IDS
 import es.wokis.jda.player.SOUNDS_PAGINATION_IDS
 import es.wokis.jda.player.probeKokoroStartup
@@ -79,6 +90,7 @@ import es.wokis.jda.radio.radioEndpoint
 import es.wokis.jda.voice.JdaSelfVoiceStateListener
 import es.wokis.localization.GuildLocalizationService
 import es.wokis.localization.LocaleMessageKeys
+import es.wokis.message.ComponentId
 import es.wokis.player.PlayerMessagePort
 import es.wokis.repositories.locale.LocalJsonLocaleRepository
 import es.wokis.repositories.locale.LocaleJson
@@ -150,6 +162,7 @@ internal fun runBootstrap(
     var router: JdaCommandRouter? = null
     var componentRouter: JdaComponentRouter? = null
     var autocompleteRouter: JdaAutocompleteRouter? = null
+    var modalRouter: JdaModalRouter? = null
     var jda: JDA? = null
     var shutdownHook: Thread? = null
     var playerRuntime: JdaPlayerRuntime? = null
@@ -182,6 +195,7 @@ internal fun runBootstrap(
         router = commands.router
         componentRouter = commands.componentRouter
         autocompleteRouter = commands.autocompleteRouter
+        modalRouter = commands.modalRouter
         chatMessageListener = registerEventListeners(client, commands, runtime)
 
         shutdownHook = Thread({ client.shutdown() }, "jda-shutdown").also {
@@ -202,6 +216,7 @@ internal fun runBootstrap(
         router = router,
         componentRouter = componentRouter,
         autocompleteRouter = autocompleteRouter,
+        modalRouter = modalRouter,
         shutdownHook = shutdownHook,
         playerRuntime = playerRuntime,
         chatMessageListener = chatMessageListener,
@@ -225,6 +240,7 @@ private fun registerEventListeners(
     client.addEventListener(commands.router)
     client.addEventListener(commands.componentRouter)
     client.addEventListener(commands.autocompleteRouter)
+    client.addEventListener(commands.modalRouter)
     client.addEventListener(JdaGuildCommandPurger())
     client.addEventListener(JdaSelfVoiceStateListener(runtime))
     return JdaChatMessageListener(ChatLinkProcessor(commands.localizationService)).also {
@@ -312,6 +328,7 @@ private class BootstrapCommands(
     val router: JdaCommandRouter,
     val componentRouter: JdaComponentRouter,
     val autocompleteRouter: JdaAutocompleteRouter,
+    val modalRouter: JdaModalRouter,
 )
 
 private fun buildCommands(
@@ -356,7 +373,10 @@ private fun buildCommands(
         controlCommand = controlCommand,
         familyCommands = familyCommands,
         radioCommand = radioCommand,
-        router = JdaCommandRouter(listOf(localeCommand, playCommand, controlCommand) + familyCommands + radioCommand),
+        router = buildCommandRouter(
+            handlers = listOf(localeCommand, playCommand, controlCommand) + familyCommands + radioCommand,
+            localizationService = localizationService,
+        ),
         componentRouter = buildComponentRouter(
             client = client,
             playerRuntime = playerRuntime,
@@ -368,16 +388,36 @@ private fun buildCommands(
             radioCatalog = radioCatalog,
             radioViewFactory = radioViewFactory,
         ),
-        autocompleteRouter = JdaAutocompleteRouter(
-            listOf(
-                LocaleAutocompleteHandler(),
-                SoundAutocompleteHandler(soundsCatalog),
-                RadioPlayAutocompleteHandler(radioCatalog),
-                RadioCountryCodeAutocompleteHandler(radioCatalog),
-            ),
-        ),
+        autocompleteRouter = buildAutocompleteRouter(soundsCatalog, radioCatalog),
+        modalRouter = buildModalRouter(radioCatalog, radioViewFactory),
     )
 }
+
+private fun buildCommandRouter(
+    handlers: List<CommandHandler>,
+    localizationService: GuildLocalizationService,
+): JdaCommandRouter = JdaCommandRouter(handlers = handlers, localizationService = localizationService)
+
+private fun buildAutocompleteRouter(
+    soundsCatalog: JdaSoundsCatalogPort,
+    radioCatalog: RadioCatalogPort,
+): JdaAutocompleteRouter = JdaAutocompleteRouter(
+    listOf(
+        LocaleAutocompleteHandler(),
+        SoundAutocompleteHandler(soundsCatalog),
+        RadioPlayAutocompleteHandler(radioCatalog),
+        RadioCountryCodeAutocompleteHandler(radioCatalog),
+    ),
+)
+
+private fun buildModalRouter(
+    radioCatalog: RadioCatalogPort,
+    radioViewFactory: RadioMessageViewFactory,
+): JdaModalRouter = JdaModalRouter(
+    RADIO_GOTO_JUMP_IDS.map { id ->
+        RadioGotoModalHandler(id = id, catalog = radioCatalog, viewFactory = radioViewFactory)
+    },
+)
 
 private fun playerCoordinators(
     client: JDA,
@@ -479,6 +519,26 @@ private fun buildComponentRouter(
         )
     } + RADIO_COUNTRY_CODES_PAGINATION_IDS.map { id ->
         RadioCountryCodesPaginationHandler(id = id, catalog = radioCatalog, viewFactory = radioViewFactory)
+    } + RADIO_LIST_JUMP_IDS.filterNot { it == ComponentId.RADIO_LIST_GOTO }.map { id ->
+        RadioJumpPaginationHandler(id = id, catalog = radioCatalog, viewFactory = radioViewFactory)
+    } + RADIO_SEARCH_NAME_JUMP_IDS.filterNot { it == ComponentId.RADIO_SEARCH_NAME_GOTO }.map { id ->
+        RadioJumpPaginationHandler(
+            id = id,
+            catalog = radioCatalog,
+            viewFactory = radioViewFactory,
+            kind = RadioSearchKind.NAME,
+        )
+    } + RADIO_SEARCH_COUNTRY_CODE_JUMP_IDS.filterNot { it == ComponentId.RADIO_SEARCH_COUNTRY_CODE_GOTO }.map { id ->
+        RadioJumpPaginationHandler(
+            id = id,
+            catalog = radioCatalog,
+            viewFactory = radioViewFactory,
+            kind = RadioSearchKind.COUNTRY_CODE,
+        )
+    } + RADIO_COUNTRY_CODES_JUMP_IDS.filterNot { it == ComponentId.RADIO_COUNTRYCODES_GOTO }.map { id ->
+        RadioCountryCodesBoundaryHandler(id = id, catalog = radioCatalog, viewFactory = radioViewFactory)
+    } + RADIO_GOTO_JUMP_IDS.map { id ->
+        RadioGotoButtonHandler(id = id, viewFactory = radioViewFactory)
     },
 )
 

@@ -5,7 +5,6 @@ import com.github.topi314.lavasrc.mirror.DefaultMirroringAudioTrackResolver
 import com.github.topi314.lavasrc.mirror.MirroringAudioSourceManager
 import com.github.topi314.lavasrc.spotify.SpotifySourceManager
 import com.github.topi314.lavasrc.tidal.TidalSourceManager
-import com.github.topi314.lavasrc.ytdlp.YtdlpAudioSourceManager
 import com.sedmelluq.discord.lavaplayer.player.AudioPlayerManager
 import com.sedmelluq.discord.lavaplayer.player.DefaultAudioPlayerManager
 import com.sedmelluq.discord.lavaplayer.source.AudioSourceManagers
@@ -39,12 +38,12 @@ internal object LavaAudioPlayerManagers {
     private const val YTDLP_PLAYLIST_LOAD_LIMIT = 1000
 
     /**
-     * `tv_samsung`, `visionos` and `web_embedded` are the TV/embedded clients that returned
-     * playable streams in the yt-dlp server test without a PO token. `web_embedded` keeps the
-     * embedded fallback first-class, while the TV clients cover the same clients the v2 provider
-     * already relies on, so the subprocess and the in-process provider stay behaviourally close.
+     * `visionos` only: it serves the whole file, accepts unranged requests, needs no GVS PO token
+     * and reports `REQUIRE_JS_PLAYER = False`. The TVHTML5 clients (`tv_samsung`, `web_embedded`)
+     * hand out URLs bound to the yt-dlp user agent, which the Java HTTP stack does not send, so
+     * playback ends in a 403.
      */
-    private const val YTDLP_EXTRACTOR_ARGS = "youtube:player_client=tv_samsung,visionos,web_embedded"
+    private const val YTDLP_EXTRACTOR_ARGS = "youtube:player_client=visionos"
 
     // yt-dlp needs the format selected at load time so the returned JSON already contains a
     // resolved stream URL; the same arg set is also required for playback URL resolution.
@@ -74,9 +73,12 @@ internal object LavaAudioPlayerManagers {
             // Registered before the v2 YouTube provider so the shared `ytsearch:` prefix resolves
             // through yt-dlp instead of the fragile YouTube clients. The v2 provider (with its
             // OAuth, remote cipher and Tv + TV Simply + Web + Music client chain) stays registered
-            // as the in-process counterpart and remains in charge whenever yt-dlp yields no item.
+            // as the in-process counterpart and takes over only when yt-dlp throws (missing
+            // binary, bot check, broken extraction). yt-dlp's own empty-result path is NOT a
+            // fall-through: the base manager returns a non-null NO_TRACK there, which ends the
+            // chain, so this ordering trades that edge case for the common subprocess failures.
             this.registerSourceManager(
-                YtdlpAudioSourceManager(
+                YtdlpFallbackAudioSourceManager(
                     YTDLP_PATH,
                     YTDLP_SEARCH_LIMIT,
                     YTDLP_MIX_PLAYLIST_LOAD_LIMIT,

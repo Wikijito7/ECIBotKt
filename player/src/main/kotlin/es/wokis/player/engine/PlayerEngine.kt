@@ -32,8 +32,13 @@ interface PlayerEngine : AutoCloseable {
     /** Loads several inputs in caller order, applying [customName] to each loaded track. */
     suspend fun loadAndPlayMultipleWithCustomName(tracks: List<String>, customName: String)
 
-    /** Loads a Kokoro TTS input synchronously and queues the resulting track. */
-    suspend fun loadAndPlayTts(message: String)
+    /**
+     * Loads a Kokoro TTS input synchronously and queues the resulting track.
+     *
+     * [customName] overrides the displayed track name so callers can render a localized label;
+     * the source manager keeps only a language-neutral metadata title.
+     */
+    suspend fun loadAndPlayTts(message: String, customName: String? = null)
 
     /** Loads a radio stream synchronously, applying the radio presentation overrides. */
     suspend fun playRadio(radioName: String, radioUrl: String, customFavicon: String)

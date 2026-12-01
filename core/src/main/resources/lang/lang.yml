@@ -24,6 +24,14 @@ queue_embed_description: Currently there are %d tracks on %s's queue
 paginated_embed_footer: Page %d out of %d
 paginated_embed_previous_button_label: Previous
 paginated_embed_next_button_label: Next
+paginated_embed_first_button_label: First
+paginated_embed_last_button_label: Last
+paginated_embed_goto_button_label: Go to page
+paginated_embed_goto_modal_title: Go to page
+paginated_embed_goto_modal_label: Page number
+paginated_embed_goto_modal_placeholder: Between 1 and %d
+radio_pagination_goto_out_of_range: Page must be between 1 and %d.
+radio_pagination_goto_lookup_error: Could not retrieve that page. Please try again later.
 skip_command_description: Stops current playing track
 skip_command_response: Track skipped
 shuffle_command_description: Reorders current queue randomly
@@ -31,6 +39,7 @@ shuffle_command_response: Reordered current queue randomly
 tts_command_description: Generates a TTS message
 tts_command_input_description: Text to generate TTS message
 tts_command_response: Generating TTS message
+tts_track_title: TTS Message: %s
 player_command_description: Shows the player for this guild
 player_title: %s Player
 player_current_track: Current track
@@ -103,6 +112,8 @@ error_no_track_playing: No track is currently playing
 error_api_unexpected: An error occurred while communicating with external services. Please try again later.
 error_unexpected: An unexpected error occurred. Please try again later.
 error_unexpected_with_debug: An unexpected error occurred: %s
+command_failed_generic: The command failed. Please try again later.
+command_unsupported: This command is not supported.
 locale_command_description: Set the preferred locale for this guild
 locale_command_input_description: Locale to set (use autocomplete to see available options)
 locale_command_success: Guild locale has been set to %s

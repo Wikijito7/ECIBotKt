@@ -109,8 +109,12 @@ interface AudioContentActionsPort : PlayerVoiceGate {
     /** Plays the local sound named [soundName]; the adapter owns the folder and file format. */
     suspend fun playSound(actor: PlayerActor, soundName: String)
 
-    /** Queues [text] as synthesized speech; the adapter owns the provider URI shape. */
-    suspend fun loadTts(actor: PlayerActor, text: String)
+    /**
+     * Queues [text] as synthesized speech; the adapter owns the provider URI shape.
+     *
+     * [trackName] is the localized label shown by the player, queue and announcements.
+     */
+    suspend fun loadTts(actor: PlayerActor, text: String, trackName: String)
 
     /** Plays the radio stream [streamUrl] with [radioName]/[faviconUrl] as presentation overrides. */
     suspend fun playRadio(actor: PlayerActor, radioName: String, streamUrl: String, faviconUrl: String)

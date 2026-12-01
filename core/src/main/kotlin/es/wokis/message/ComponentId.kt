@@ -14,12 +14,24 @@ enum class ComponentId(val value: String) {
     SOUNDS_NEXT("sounds_next"),
     RADIO_LIST_NEXT("radio_list_next"),
     RADIO_LIST_PREVIOUS("radio_list_previous"),
+    RADIO_LIST_FIRST("radio_list_first"),
+    RADIO_LIST_LAST("radio_list_last"),
+    RADIO_LIST_GOTO("radio_list_goto"),
     RADIO_SEARCH_NAME_NEXT("radio_search_name_next"),
     RADIO_SEARCH_NAME_PREVIOUS("radio_search_name_previous"),
+    RADIO_SEARCH_NAME_FIRST("radio_search_name_first"),
+    RADIO_SEARCH_NAME_LAST("radio_search_name_last"),
+    RADIO_SEARCH_NAME_GOTO("radio_search_name_goto"),
     RADIO_SEARCH_COUNTRY_CODE_NEXT("radio_search_country_code_next"),
     RADIO_SEARCH_COUNTRY_CODE_PREVIOUS("radio_search_country_code_previous"),
+    RADIO_SEARCH_COUNTRY_CODE_FIRST("radio_search_country_code_first"),
+    RADIO_SEARCH_COUNTRY_CODE_LAST("radio_search_country_code_last"),
+    RADIO_SEARCH_COUNTRY_CODE_GOTO("radio_search_country_code_goto"),
     RADIO_COUNTRYCODES_NEXT("radio_countrycodes_next"),
-    RADIO_COUNTRYCODES_PREVIOUS("radio_countrycodes_previous");
+    RADIO_COUNTRYCODES_PREVIOUS("radio_countrycodes_previous"),
+    RADIO_COUNTRYCODES_FIRST("radio_countrycodes_first"),
+    RADIO_COUNTRYCODES_LAST("radio_countrycodes_last"),
+    RADIO_COUNTRYCODES_GOTO("radio_countrycodes_goto");
 
     /**
      * Wire custom id: the bare [value], plus `::<payload>` when this component carries state

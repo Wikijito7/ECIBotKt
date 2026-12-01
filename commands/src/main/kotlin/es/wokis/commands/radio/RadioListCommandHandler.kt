@@ -4,7 +4,6 @@ import es.wokis.commands.neutral.CommandContext
 import es.wokis.commands.neutral.CommandHandler
 import es.wokis.commands.neutral.CommandResponder
 import es.wokis.commands.neutral.ViewCommandResponder
-import es.wokis.message.ComponentId
 
 /**
  * Neutral `/radio list`, mirroring Kord's `RadioListCommand`: the first page of the full station
@@ -15,6 +14,8 @@ class RadioListCommandHandler(
     private val catalog: RadioCatalogPort,
     private val viewFactory: RadioMessageViewFactory,
 ) : CommandHandler {
+
+    private val pageSet: RadioPageSet = RadioPageSet.LIST
 
     override val name: String = RadioCommandDefinitions.LIST_COMMAND_NAME
 
@@ -27,8 +28,8 @@ class RadioListCommandHandler(
                 request = RadioPageRequest(
                     currentPage = FIRST_RADIO_PAGE,
                     pageCount = page?.maxPage ?: FIRST_RADIO_PAGE,
-                    previous = ComponentId.RADIO_LIST_PREVIOUS,
-                    next = ComponentId.RADIO_LIST_NEXT,
+                    previous = pageSet.previous,
+                    next = pageSet.next,
                 ),
                 guildId = context.guildId,
                 guildDefaultLocale = context.guildLocale,

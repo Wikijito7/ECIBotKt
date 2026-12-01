@@ -10,8 +10,8 @@ import es.wokis.message.ComponentId
  *
  * The payload carries the page and the search term (`2::Rock`), so a "next" click pages forward
  * through the same results and a "previous" click pages back — the accepted
- * `RADIO_SEARCH_NAME_NEXT` fix. An old payload without a search term is acknowledged without an
- * edit rather than searching for nothing.
+ * `RADIO_SEARCH_NAME_NEXT` fix. An old payload without a search term renders a public lookup error
+ * after the acknowledging defer instead of leaving the interaction spinning forever.
  */
 class RadioSearchPaginationHandler(
     override val id: ComponentId,
@@ -20,17 +20,22 @@ class RadioSearchPaginationHandler(
     private val viewFactory: RadioMessageViewFactory,
 ) : ComponentHandler {
 
-    private val forward: Boolean = id == kind.nextButton
+    private val pageSet: RadioPageSet = kind.toRadioPageSet()
+    private val forward: Boolean = id == pageSet.next
 
     init {
-        require(id == kind.previousButton || id == kind.nextButton) {
+        require(id in pageSet.paginationIds) {
             "Radio search pagination handles only the previous/next ids of its own search kind"
         }
     }
 
     override suspend fun handle(context: ComponentContext, responder: ComponentResponder) {
         responder.deferEdit()
-        val query = radioQueryFromPayload(context.payload) ?: return
+        val query = radioQueryFromPayload(context.payload)
+        if (query == null) {
+            responder.edit(viewFactory.createGotoLookupError(context.guildId, context.guildLocale))
+            return
+        }
         val targetPage = adjacentRadioPage(radioPageFromPayload(context.payload), forward)
         // The page bounds come from the catalog's returned page metadata (`currentPage`/`maxPage`),
         // not a local clamp: unlike the country-codes handler, this one never holds the full list.
@@ -41,8 +46,8 @@ class RadioSearchPaginationHandler(
                 request = RadioPageRequest(
                     currentPage = page?.currentPage ?: FIRST_RADIO_PAGE,
                     pageCount = page?.maxPage ?: FIRST_RADIO_PAGE,
-                    previous = kind.previousButton,
-                    next = kind.nextButton,
+                    previous = pageSet.previous,
+                    next = pageSet.next,
                     query = query,
                 ),
                 guildId = context.guildId,

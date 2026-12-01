@@ -16,6 +16,8 @@ class RadioSearchCommandHandler(
     private val viewFactory: RadioMessageViewFactory,
 ) : CommandHandler {
 
+    private val pageSet: RadioPageSet = kind.toRadioPageSet()
+
     override val name: String = kind.optionName
 
     override suspend fun handle(context: CommandContext, responder: CommandResponder) {
@@ -28,8 +30,8 @@ class RadioSearchCommandHandler(
                 request = RadioPageRequest(
                     currentPage = FIRST_RADIO_PAGE,
                     pageCount = page?.maxPage ?: FIRST_RADIO_PAGE,
-                    previous = kind.previousButton,
-                    next = kind.nextButton,
+                    previous = pageSet.previous,
+                    next = pageSet.next,
                     query = query,
                 ),
                 guildId = context.guildId,

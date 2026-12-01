@@ -15,6 +15,7 @@ private const val VOICE_DISCONNECT_STEP = "voice-disconnect"
 private const val ROUTER_STEP = "command-router"
 private const val COMPONENT_ROUTER_STEP = "component-router"
 private const val AUTOCOMPLETE_ROUTER_STEP = "autocomplete-router"
+private const val MODAL_ROUTER_STEP = "modal-router"
 private const val CHAT_MESSAGE_LISTENER_STEP = "chat-message-listener"
 private const val SHUTDOWN_HOOK_STEP = "shutdown-hook"
 private const val JDA_SHUTDOWN_STEP = "jda-shutdown"
@@ -44,6 +45,8 @@ internal data class BootstrapCleanupTargets(
     val componentRouter: AutoCloseable? = null,
     /** Autocomplete router, when created. */
     val autocompleteRouter: AutoCloseable? = null,
+    /** Modal submission router, when created. */
+    val modalRouter: AutoCloseable? = null,
     /** Message listener, when created. */
     val chatMessageListener: AutoCloseable? = null,
 )
@@ -140,6 +143,9 @@ internal fun defaultBootstrapCleanupSteps(
     }
     targets.autocompleteRouter?.let { router ->
         add(BootstrapCleanupStep(AUTOCOMPLETE_ROUTER_STEP) { router.close() })
+    }
+    targets.modalRouter?.let { router ->
+        add(BootstrapCleanupStep(MODAL_ROUTER_STEP) { router.close() })
     }
     targets.chatMessageListener?.let { listener ->
         add(BootstrapCleanupStep(CHAT_MESSAGE_LISTENER_STEP) { listener.close() })

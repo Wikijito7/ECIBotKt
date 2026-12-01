@@ -450,6 +450,36 @@ class LavaPlayerEngineTest {
     }
 
     @Test
+    fun `Given a tts load with a localized label When it starts Then the snapshot keeps the label`() = runBlocking {
+        val harness = EngineHarness()
+        harness.track("tts")
+        try {
+            harness.engine.loadAndPlayTts("tts", customName = "Mensaje TTS: hola")
+
+            awaitUntil { harness.engine.snapshot().current?.identifier == "tts" }
+            val current = harness.engine.snapshot().current
+            assertEquals("Mensaje TTS: hola", current?.customName)
+            assertEquals("tts", current?.title)
+        } finally {
+            harness.close()
+        }
+    }
+
+    @Test
+    fun `Given a tts load without a custom label When it starts Then the snapshot has no override`() = runBlocking {
+        val harness = EngineHarness()
+        harness.track("tts")
+        try {
+            harness.engine.loadAndPlayTts("tts")
+
+            awaitUntil { harness.engine.snapshot().current?.identifier == "tts" }
+            assertNull(harness.engine.snapshot().current?.customName)
+        } finally {
+            harness.close()
+        }
+    }
+
+    @Test
     fun `Given a radio input When playRadio runs Then the custom presentation fields are kept`() = runBlocking {
         val harness = EngineHarness()
         harness.track("radio")

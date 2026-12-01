@@ -31,6 +31,7 @@ shuffle_command_response: Reordenada la cola de manera aleatoria
 tts_command_description: Genera un mensaje TTS
 tts_command_input_description: Texto para generar el mensaje TTS
 tts_command_response: Generando el mensage TTS
+tts_track_title: Mensaje TTS: %s
 player_command_description: Muestra el reproductor de este servidor
 player_title: Reproductor de %s
 player_current_track: Pista de audio actual
@@ -103,6 +104,8 @@ error_no_track_playing: No hay ninguna pista reproduciéndose
 error_api_unexpected: Ocurrió un error al comunicarse con servicios externos. Por favor, inténtalo de nuevo más tarde.
 error_unexpected: Ocurrió un error inesperado. Por favor, inténtalo de nuevo más tarde.
 error_unexpected_with_debug: Ocurrió un error inesperado: %s
+command_failed_generic: El comando falló. Inténtalo de nuevo más tarde.
+command_unsupported: Este comando no es compatible.
 locale_command_description: Establecer el idioma preferido para este servidor
 locale_command_input_description: Idioma a establecer (usa el autocompletado para ver las opciones disponibles)
 locale_command_success: El idioma del servidor se ha establecido a %s
@@ -129,3 +132,11 @@ player_reconnect_failed: No se pudo completar la reconexión de voz; revisa los 
 paginated_embed_footer: Página %d de %d
 paginated_embed_previous_button_label: Anterior
 paginated_embed_next_button_label: Siguiente
+paginated_embed_first_button_label: Primera
+paginated_embed_last_button_label: Última
+paginated_embed_goto_button_label: Ir a página
+paginated_embed_goto_modal_title: Ir a página
+paginated_embed_goto_modal_label: Número de página
+paginated_embed_goto_modal_placeholder: Entre 1 y %d
+radio_pagination_goto_out_of_range: La página debe estar entre 1 y %d.
+radio_pagination_goto_lookup_error: No se pudo obtener esa página. Inténtalo de nuevo más tarde.
