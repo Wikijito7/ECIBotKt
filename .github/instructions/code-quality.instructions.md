@@ -35,8 +35,7 @@ fit the threshold. Keep the ceiling at the user-requested 40; do not lower it to
 finding count.
 
 Autocorrection is disabled (`autoCorrect = false`): Detekt reports problems but never rewrites
-sources. Fix findings by hand or with your IDE. The separate `spikes/jda-dave` Gradle build is
-outside the root project graph and is not scanned; Gradle build scripts (`*.kts`) are not part of
+sources. Fix findings by hand or with your IDE; Gradle build scripts (`*.kts`) are not part of
 Detekt's Kotlin source sets either.
 
 The experimental `detektMain`/`detektTest` type-resolution tasks are not part of the gate, so do not
