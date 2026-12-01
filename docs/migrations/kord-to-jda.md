@@ -2621,8 +2621,8 @@ history it refers to are retained as **history**, not as live policy.
 
 The historic separate-build `spikes/jda-dave` row (non-production `spike.jdadave` allowance) is
 **removed from this matrix**: the spike was deleted on 2026-12-01, so it has no source root to scan.
-The row remains in Git history and in the scanner policy as a defensive rule that matches no file in
-the tree.
+The row remains in Git history only: the spike exception was removed from the scanner policy along
+with the directory, so no live rule matches any file in the tree.
 
 **Root imports are denied regardless of package.** The root project source forbids all four vendor
 prefixes even when a root file declares `package es.wokis.jda` (or any other declared-adapter-looking
@@ -2682,8 +2682,8 @@ only lexing. Each cell is an asserted expected outcome for an import resolved to
 | Phase 6 | `:core` / `:locale-persistence` (main/test) | **denied** | **denied** | **denied** | **denied** |
 | Phase 6 | `:jda-runtime` (main/test) in a declared `es.wokis.jda.*` adapter package | **denied** | **allowed** | **allowed** | **allowed** |
 | Phase 6 | `:jda-runtime` (main/test) outside declared packages or with no `package` declaration | **denied** | **denied** | **denied** | **denied** |
-| Phase 6 | Retained `spikes/jda-dave` in non-production `spike.jdadave` or its subpackages *(defensive policy only — the path was deleted 2026-12-01)* | **denied** | **allowed** | **allowed** | **allowed** |
-| Phase 6 | Retained `spikes/jda-dave` outside `spike.jdadave` *(defensive policy only — the path was deleted 2026-12-01)* | **denied** | **denied** | **denied** | **denied** |
+| Phase 6 | Historic `spikes/jda-dave` in non-production `spike.jdadave` or its subpackages *(history, no live policy — the path was deleted 2026-12-01)* | **denied** | **allowed** | **allowed** | **allowed** |
+| Phase 6 | Historic `spikes/jda-dave` outside `spike.jdadave` *(history, no live policy — the path was deleted 2026-12-01)* | **denied** | **denied** | **denied** | **denied** |
 
 These fixtures must also exercise **aliased imports**, **wildcard imports** and **backtick-normalized
 package segments**, each resolving into the rows above. For example
