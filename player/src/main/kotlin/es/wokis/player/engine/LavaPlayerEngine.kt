@@ -408,7 +408,9 @@ internal class LavaPlayerEngine internal constructor(
                 retryAttempt = 0
                 loadEpoch.incrementAndGet()
                 drainSyncLoads()
-                state = state.copy(current = null, queue = emptyList(), terminated = true)
+                // A pause must not survive the stop: the next load would start silently paused.
+                player.isPaused = false
+                state = state.copy(current = null, queue = emptyList(), paused = false, terminated = true)
                 player.stopTrack()
                 eventChannel.trySend(PlayerEvent.Stopped)
                 emitQueueChanged()
@@ -534,8 +536,16 @@ internal class LavaPlayerEngine internal constructor(
         }
         state = state.copy(queue = queue, terminated = false)
         if (state.current == null) {
+            clearStalePause()
             playNext()
         }
+    }
+
+    /** A paused flag left over from a stopped player must not mute the track that starts next. */
+    private fun clearStalePause() {
+        if (!state.paused && !player.isPaused) return
+        player.isPaused = false
+        state = state.copy(paused = false)
     }
 
     private fun playNext() {
@@ -549,10 +559,28 @@ internal class LavaPlayerEngine internal constructor(
         retryJob?.cancel()
         retryJob = null
         retryAttempt = 0
-        state = state.copy(current = next, queue = queue, terminated = false)
-        player.startTrack(next.track, false)
+        // Commit the current track before starting it so a synchronous TrackStart maps back to it.
+        state = state.copy(current = next, queue = queue)
+        val failure = try {
+            if (player.startTrack(next.track, false)) null else trackNotStarted()
+        } catch (error: Throwable) {
+            error
+        }
+        if (failure != null) {
+            // Never keep a ghost current track: the next enqueue must be able to start playback.
+            LOG.warn("The player could not start the next track", failure)
+            state = state.copy(current = null, terminated = true)
+            eventChannel.trySend(PlayerEvent.PlaybackFailed(failure.message))
+            emitQueueChanged()
+            if (failure is Error) throw failure
+            return
+        }
+        state = state.copy(terminated = false)
         emitQueueChanged()
     }
+
+    private fun trackNotStarted(): IllegalStateException =
+        IllegalStateException("The audio player did not start the track")
 
     private fun handlePlaybackFailed(error: Throwable) {
         LOG.warn("The audio provider failed while producing frames", error)
@@ -604,8 +632,20 @@ internal class LavaPlayerEngine internal constructor(
         if (state.terminated || attempt != retryAttempt) return
         val current = state.current ?: return
         val clone = track.makeClone()
-        player.startTrack(clone, false)
-        state = state.copy(current = current.copy(track = clone))
+        val failure = try {
+            if (player.startTrack(clone, false)) null else trackNotStarted()
+        } catch (error: Throwable) {
+            error
+        }
+        if (failure != null) {
+            LOG.warn("The player could not retry the track", failure)
+            state = state.copy(current = null, terminated = true)
+            eventChannel.trySend(PlayerEvent.PlaybackFailed(failure.message))
+            emitQueueChanged()
+            if (failure is Error) throw failure
+            return
+        }
+        state = state.copy(current = current.copy(track = clone), terminated = false)
         emitQueueChanged()
     }
 

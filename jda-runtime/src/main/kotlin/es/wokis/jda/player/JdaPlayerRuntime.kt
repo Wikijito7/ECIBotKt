@@ -90,7 +90,7 @@ internal class JdaPlayerRuntime(
                 scope = scope,
                 onLeave = {
                     guildEngine.stop()
-                    disconnect(guild)
+                    voiceAdapterFor(guild).disconnectIfIdle()
                 },
             )
         }
@@ -117,6 +117,8 @@ internal class JdaPlayerRuntime(
         val adapter = adapters[guildId]
         // Kord parity: an explicit reconnect leaves voice on purpose; it must not stop the engine.
         if (adapter?.isReconnecting == true) return
+        // Our own close already stopped the engine; stopping again here would wipe a fresh /play.
+        if (adapter?.consumeExpectedSelfLeave() == true) return
         scope.launch {
             try {
                 engine.stop()
