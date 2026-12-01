@@ -2,11 +2,11 @@ package es.wokis.commands.radio
 
 import es.wokis.message.ComponentId
 
-/** Columns per radio page, matching Kord's `RADIO_LIST_COLUMNS`. */
-internal const val RADIO_LIST_COLUMNS = 3
+/** Inline name columns per radio page; two columns leave room for the longer station names. */
+internal const val RADIO_LIST_COLUMNS = 2
 
-/** Kord truncates station names to this length before rendering them. */
-internal const val RADIO_NAME_MAX_LENGTH = 20
+/** Station names longer than this are truncated and ellipsized before rendering. */
+internal const val RADIO_NAME_MAX_LENGTH = 40
 
 /** Country codes per `/radio countrycodes` page; the list is grouped into fields per page. */
 internal const val RADIO_COUNTRY_CODES_PER_PAGE = 100
@@ -21,6 +21,10 @@ private const val ELLIPSIS = "…"
 private const val ESCAPE_PREFIX = "\\"
 private const val COLUMN_SEPARATOR = "\u2800\u2800\n"
 private const val PAYLOAD_SEPARATOR = "::"
+
+/** Gateway limit for one embed field value; a column never grows past it. */
+private const val COLUMN_LENGTH_LIMIT = 1024
+
 private val LEADING_MARKER = Regex("^[#*-]")
 
 /**
@@ -37,11 +41,42 @@ data class RadioPageRequest(
     val query: String? = null,
 )
 
-/** Kord's display columns: escaped, truncated names packed into at most three columns. */
-internal fun radioColumns(stations: List<RadioStation>): List<String> = stations
-    .map { station -> displayName(station.name) }
-    .chunked((stations.size / RADIO_LIST_COLUMNS).coerceAtLeast(1))
-    .map { column -> column.joinToString(COLUMN_SEPARATOR) }
+/**
+ * Display columns: escaped, truncated names split into at most [RADIO_LIST_COLUMNS] balanced
+ * blocks. When a balanced block would pass the gateway field limit, the names that do not fit move
+ * to the next column, queue-style, so every rendered embed field stays valid.
+ */
+internal fun radioColumns(stations: List<RadioStation>): List<String> {
+    val names = stations.map { station -> displayName(station.name) }
+    val columns = mutableListOf<String>()
+    var index = 0
+    while (index < names.size && columns.size < RADIO_LIST_COLUMNS) {
+        val remainingColumns = RADIO_LIST_COLUMNS - columns.size
+        val targetSize = (names.size - index + remainingColumns - 1) / remainingColumns
+        val (column, nextIndex) = buildRadioColumn(names, index, targetSize)
+        columns += column
+        index = nextIndex
+    }
+    return columns
+}
+
+/**
+ * One column holding up to [targetSize] names from [startIndex]. It stops early when appending the
+ * next name would pass [COLUMN_LENGTH_LIMIT], leaving that name for the following column.
+ */
+private fun buildRadioColumn(names: List<String>, startIndex: Int, targetSize: Int): Pair<String, Int> {
+    val column = StringBuilder()
+    var index = startIndex
+    while (index < names.size && index < startIndex + targetSize) {
+        val name = names[index]
+        val separatorLength = if (column.isEmpty()) 0 else COLUMN_SEPARATOR.length
+        if (column.isNotEmpty() && column.length + separatorLength + name.length > COLUMN_LENGTH_LIMIT) break
+        if (column.isNotEmpty()) column.append(COLUMN_SEPARATOR)
+        column.append(name)
+        index++
+    }
+    return column.toString() to index
+}
 
 /**
  * Wire payload for a radio page button: `page` for the plain list, `page::query` for a search.

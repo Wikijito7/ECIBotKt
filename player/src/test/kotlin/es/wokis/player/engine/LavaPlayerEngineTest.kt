@@ -494,7 +494,7 @@ class LavaPlayerEngineTest {
     @Test
     fun `Given no match and load failure callbacks When processed Then both failure events are observable`() = runBlocking {
         val harness = EngineHarness()
-        val events = mutableListOf<PlayerEvent>()
+        val events = CopyOnWriteArrayList<PlayerEvent>()
         val subscribed = CompletableDeferred<Unit>()
         val collector = launch(Dispatchers.Default) {
             harness.engine.events.onStart { subscribed.complete(Unit) }.collect { events += it }
@@ -585,7 +585,7 @@ class LavaPlayerEngineTest {
         val harness = EngineHarness()
         harness.track("one")
         harness.track("two")
-        val events = mutableListOf<PlayerEvent>()
+        val events = CopyOnWriteArrayList<PlayerEvent>()
         val subscribed = CompletableDeferred<Unit>()
         val collector = launch(Dispatchers.Default) {
             harness.engine.events.onStart { subscribed.complete(Unit) }.collect { events += it }

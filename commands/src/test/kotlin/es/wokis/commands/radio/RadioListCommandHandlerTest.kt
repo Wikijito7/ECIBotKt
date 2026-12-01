@@ -41,7 +41,7 @@ class RadioListCommandHandlerTest {
     }
 
     @Test
-    fun `Given a two page catalog When list runs Then render the first page as three inline columns with both arrows`() =
+    fun `Given a two page catalog When list runs Then render the first page as two inline columns with both arrows`() =
         runTest {
             coEvery { catalog.stationPage(1) } returns radioPage(
                 currentPage = 1,
@@ -56,14 +56,13 @@ class RadioListCommandHandlerTest {
             val embed = requireNotNull(view.embed)
             assertEquals(localization.english(RadioMessageKeys.RADIO_LIST_EMBED_TITLE), embed.title)
             assertEquals(localization.english(RadioMessageKeys.RADIO_LIST_EMBED_DESCRIPTION), embed.description)
-            assertEquals(3, embed.fields.size)
+            assertEquals(2, embed.fields.size)
             assertTrue(embed.fields.all { field -> field.inline })
             assertTrue(embed.fields.all { field -> "\u2800" == field.name })
             assertEquals(
                 listOf(
-                    "station-1\u2800\u2800\nstation-2",
-                    "station-3\u2800\u2800\nstation-4",
-                    "station-5\u2800\u2800\nstation-6",
+                    "station-1\u2800\u2800\nstation-2\u2800\u2800\nstation-3",
+                    "station-4\u2800\u2800\nstation-5\u2800\u2800\nstation-6",
                 ),
                 embed.fields.map { field -> field.value },
             )
@@ -89,7 +88,13 @@ class RadioListCommandHandlerTest {
         handler.handle(radioContext(), responder)
 
         val view = responder.views.single()
-        assertEquals(localization.englishFormat(PlayerMessageKeys.PAGINATED_EMBED_FOOTER, 1, 1), view.embed?.footer)
+        val embed = requireNotNull(view.embed)
+        assertEquals(2, embed.fields.size)
+        assertTrue(embed.fields.all { field -> field.inline })
+        assertTrue(embed.fields.all { field -> "\u2800" == field.name })
+        assertEquals("Rock FM", embed.fields[0].value)
+        assertEquals("\u2800", embed.fields[1].value, "the unused column stays blank")
+        assertEquals(localization.englishFormat(PlayerMessageKeys.PAGINATED_EMBED_FOOTER, 1, 1), embed.footer)
         assertTrue(view.rows.isEmpty(), "a single page must not paginate")
     }
 
