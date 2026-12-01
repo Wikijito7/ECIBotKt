@@ -413,7 +413,10 @@ class PlayerMessageCoordinator(
 
     private suspend fun connect(target: PlayerVoiceTarget) {
         try {
-            if (!eventsPort.connect(target)) announce(text(PlayerMessageKeys.PLAYER_VOICE_SESSION_REFUSED))
+            if (!eventsPort.connect(target)) {
+                RefusedSessionRollback.rollback(engine)
+                announce(text(PlayerMessageKeys.PLAYER_VOICE_SESSION_REFUSED))
+            }
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (error: Exception) {

@@ -52,7 +52,7 @@ interface PlayerEngine : AutoCloseable {
     /** Stops the current track and advances the queue. A paused engine stays paused. */
     suspend fun skip(): Boolean
 
-    /** Clears the queue, stops the current track and marks the stream terminal. */
+    /** Clears the queue, stops the current track, clears any pause and marks the stream terminal. */
     suspend fun stop(): Boolean
 
     suspend fun shuffle(): Boolean

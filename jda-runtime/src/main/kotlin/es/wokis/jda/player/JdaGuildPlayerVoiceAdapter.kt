@@ -112,6 +112,16 @@ internal class JdaGuildPlayerVoiceAdapter(
     private var channelId: Long? = null
 
     /**
+     * Bumped whenever a fresh pipeline is installed. A `Stopped` disconnect only runs when no newer
+     * session was installed in the meantime, so a stop never closes the session a fresh `/play` owns.
+     */
+    @Volatile
+    private var sessionGeneration: Long = 0L
+
+    /** Set when this adapter requests a close; the resulting self voice leave must not stop the engine. */
+    private val expectedSelfLeave = AtomicBoolean(false)
+
+    /**
      * The adapter opened the current voice session and has not confirmed it closed yet. Survives a
      * timed-out close so a retry is not mistaken for a foreign session, and is dropped on an
      * explicit disconnect, shutdown, or when JDA reports the session gone.
@@ -131,10 +141,18 @@ internal class JdaGuildPlayerVoiceAdapter(
             try {
                 engine.events.collect { event ->
                     record(event)
-                    eventFanOut.emit(event)
+                    // Disconnect before the fan-out: a fresh load that reacts to this stop must never
+                    // install a session that this stale stop then closes.
                     if (event is PlayerEvent.Stopped) {
-                        disconnect()
+                        try {
+                            disconnectAfterStopped()
+                        } catch (cancellation: CancellationException) {
+                            throw cancellation
+                        } catch (error: Exception) {
+                            LOG.warn("Could not disconnect the player after a stop event", error)
+                        }
                     }
+                    eventFanOut.emit(event)
                 }
             } catch (cancellation: CancellationException) {
                 throw cancellation
@@ -167,8 +185,44 @@ internal class JdaGuildPlayerVoiceAdapter(
         withContext(serial) {
             if (!closeRequested.get()) {
                 pendingReconnect = null
-                disconnectLocked()
+                disconnectLocked(intentional = true)
             }
+        }
+    }
+
+    /**
+     * Disconnects only when the engine stayed idle, so a fresh load that raced a stop keeps the
+     * session the coordinator is about to reuse.
+     */
+    suspend fun disconnectIfIdle() {
+        if (closeRequested.get()) return
+        withContext(serial) {
+            if (closeRequested.get()) return@withContext
+            if (!VoiceSessionGuards.stayedIdle(engine.snapshot())) return@withContext
+            pendingReconnect = null
+            disconnectLocked(intentional = true)
+        }
+    }
+
+    /** True once for a voice leave this adapter requested itself; the runtime must not stop the engine for it. */
+    fun consumeExpectedSelfLeave(): Boolean = expectedSelfLeave.getAndSet(false)
+
+    /**
+     * Closes the session a `Stopped` event belongs to. Skipped when a newer pipeline was installed or
+     * the engine is live again, so a fresh load keeps its voice session.
+     */
+    private suspend fun disconnectAfterStopped() {
+        val generation = sessionGeneration
+        withContext(serial) {
+            val applies = VoiceSessionGuards.stoppedDisconnectApplies(
+                requestedGeneration = generation,
+                currentGeneration = sessionGeneration,
+                closing = closeRequested.get(),
+                presentation = presentationState.value,
+            )
+            if (!applies) return@withContext
+            pendingReconnect = null
+            disconnectLocked(intentional = true)
         }
     }
 
@@ -193,7 +247,7 @@ internal class JdaGuildPlayerVoiceAdapter(
             pendingReconnect != null ->
                 "Refusing to connect while a voice reconnect is still closing the old session"
 
-            isForeignSession() ->
+            VoiceSessionGuards.isForeignSession(ownsSession, guild.audioManager.isConnectedOrConnecting()) ->
                 "Refusing to take over a voice session owned by another voice path; " +
                     "disconnect it before using the real player"
 
@@ -344,11 +398,9 @@ internal class JdaGuildPlayerVoiceAdapter(
         stream = audioStream
         channelId = targetChannelId
         ownsSession = true
+        sessionGeneration += 1
+        expectedSelfLeave.set(false)
     }
-
-    /** A session is foreign only when this adapter holds no ownership of the current connection. */
-    private fun isForeignSession(): Boolean =
-        !ownsSession && guild.audioManager.isConnectedOrConnecting()
 
     private fun releasePipeline() {
         val handlerToClose = handler
@@ -363,16 +415,16 @@ internal class JdaGuildPlayerVoiceAdapter(
         }
     }
 
-    private fun disconnectLocked() {
+    private fun disconnectLocked(intentional: Boolean = false) {
         try {
-            closeVoiceSession()
+            closeVoiceSession(intentional)
         } finally {
             ownsSession = false
         }
     }
 
     /** Closes the pipeline and requests JDA's close; the voice disconnect completes asynchronously. */
-    private fun closeVoiceSession() {
+    private fun closeVoiceSession(intentional: Boolean = false) {
         val handlerToClose = handler
         val streamToClose = stream
         handler = null
@@ -396,6 +448,8 @@ internal class JdaGuildPlayerVoiceAdapter(
         if (ownsSession && guild.audioManager.isConnectedOrConnecting()) {
             try {
                 guild.audioManager.closeAudioConnection()
+                // Only a caller-requested close is an expected self leave; a channel switch is not.
+                if (intentional) expectedSelfLeave.set(true)
             } catch (error: Throwable) {
                 if (failure == null) failure = error else failure?.addSuppressed(error)
             }
