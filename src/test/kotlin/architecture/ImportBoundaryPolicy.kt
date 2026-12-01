@@ -13,7 +13,6 @@ enum class SourceModule(val label: String) {
     PLAYER("player"),
     COMMANDS("commands"),
     JDA_RUNTIME("jda-runtime"),
-    SPIKE("spike/jda-dave"),
 }
 
 enum class VendorFamily(
@@ -77,8 +76,6 @@ class ImportBoundaryPolicy(private val mode: ScanMode) {
             -> false
 
             SourceModule.JDA_RUNTIME -> vendor != VendorFamily.KORD && isJdaAdapterPackage(packageName)
-
-            SourceModule.SPIKE -> false
         }
 
         ScanMode.PHASE_6 -> when (module) {
@@ -91,8 +88,6 @@ class ImportBoundaryPolicy(private val mode: ScanMode) {
             -> false
 
             SourceModule.JDA_RUNTIME -> vendor != VendorFamily.KORD && isJdaAdapterPackage(packageName)
-
-            SourceModule.SPIKE -> vendor != VendorFamily.KORD && isSpikePackage(packageName)
         }
     }
 
@@ -101,8 +96,6 @@ class ImportBoundaryPolicy(private val mode: ScanMode) {
             SourceModule.ROOT -> "Root Kord imports are grandfathered legacy in Phase 2"
 
             SourceModule.JDA_RUNTIME -> "Vendor import allowed by the declared JDA adapter package '$packageName'"
-
-            SourceModule.SPIKE -> "Vendor import allowed by the non-production spike package '$packageName'"
 
             // Gateway-free modules deny every vendor in both modes, so this arm is unreachable.
             // It stays only to keep the enum exhaustive, and fails loudly if the matrix regresses.
@@ -133,10 +126,6 @@ class ImportBoundaryPolicy(private val mode: ScanMode) {
                 ":jda-runtime vendor imports require a declared es.wokis.jda adapter package, " +
                     "but the file package is ${packageName ?: "<none>"}"
             }
-
-            SourceModule.SPIKE ->
-                "The spike may only import ${vendor.displayPrefix} from the non-production " +
-                    "spike.jdadave package, but the file package is ${packageName ?: "<none>"}"
         }
 
     private companion object {
@@ -147,13 +136,9 @@ class ImportBoundaryPolicy(private val mode: ScanMode) {
             "es.wokis.jda.player",
             "es.wokis.jda.voice",
         )
-        val SPIKE_PACKAGES = listOf("spike.jdadave")
 
         fun isJdaAdapterPackage(packageName: String?): Boolean =
             matchesPackageBoundary(packageName, JDA_ADAPTER_PACKAGES)
-
-        fun isSpikePackage(packageName: String?): Boolean =
-            matchesPackageBoundary(packageName, SPIKE_PACKAGES)
 
         fun matchesPackageBoundary(packageName: String?, allowedPackages: List<String>): Boolean {
             if (packageName == null) return false

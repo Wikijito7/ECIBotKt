@@ -42,3 +42,6 @@ bin/
 /local.properties
 /audio/
 /.memory/
+
+### Runtime logs ###
+/jda-runtime.log

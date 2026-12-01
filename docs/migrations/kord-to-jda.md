@@ -2461,12 +2461,13 @@ green in CI, not merely described.
 `locale-persistence/src/main/kotlin/**/*.kt`, `locale-persistence/src/test/kotlin/**/*.kt`,
 `jda-runtime/src/main/kotlin/**/*.kt` and `jda-runtime/src/test/kotlin/**/*.kt`.
 A **separate source-root completeness check** (below) independently enumerates the Kotlin **source
-files ending in `.kt`** under the Gradle Kotlin source sets of the configured projects (and the optional
-spike source sets when retained), and fails on unclassified roots; it does not parse imports in build
+files ending in `.kt`** under the Gradle Kotlin source sets of the configured projects, and fails on
+unclassified roots; it does not parse imports in build
 output. **Gradle Kotlin DSL/build scripts (`*.gradle.kts` and any other `*.kts`) are not part of this
 import scanner's source-file universe**; if build-script imports ever need enforcement, that would be a
-separate rule. The Phase 2 scanner configuration explicitly **excludes** the separately built
-`spikes/jda-dave`, all `**/build/**` outputs and `.gradle/**`. There is **no unspecified
+separate rule. The Phase 2 scanner configuration explicitly **excluded** the separately built
+`spikes/jda-dave` (deleted 2026-12-01, see the deletion record below), all `**/build/**` outputs and
+`.gradle/**`. There is **no unspecified
 generated-directory glob**: any new Kotlin source root must be **explicitly added to the scanner
 configuration** before its imports are checked.
 
@@ -2603,10 +2604,12 @@ the scanner to **all projects included in the root Gradle build** — the curren
 outputs and `.gradle/**`; there is **no unspecified generated-directory glob**, and any new source root
 must be **explicitly added to the scanner configuration**. Inclusion in the root Gradle build does
 **not** grant vendor-import permission; the module-specific allowlist is the Phase 6 matrix below.
-**`spikes/jda-dave` is a separate build, not
-part of the root Gradle build**: if retained, it appears only in the separate optional row below
-(`spikes/jda-dave/src/main/kotlin/**/*.kt` and `spikes/jda-dave/src/test/kotlin/**/*.kt`), and the
-production adapter allowlist never applies to it.
+**`spikes/jda-dave` was a separate build, not part of the root Gradle build, and it was deleted on
+2026-12-01** (deletion record below). The optional spike source sets described in earlier revisions
+of this plan (`spikes/jda-dave/src/main/kotlin/**/*.kt` and
+`spikes/jda-dave/src/test/kotlin/**/*.kt`) no longer exist, so no spike root appears in either scanner
+mode, and the production adapter allowlist never applied to it. This paragraph and the matrix/row
+history it refers to are retained as **history**, not as live policy.
 
 **Phase 6 matrix**
 
@@ -2615,25 +2618,36 @@ production adapter allowlist never applies to it.
 | Root project source (main + test) | **forbidden** | **forbidden** | **forbidden** | **forbidden** |
 | `:core` / `:locale-persistence` (main + test) | **forbidden** | **forbidden** | **forbidden** | **forbidden** |
 | `:jda-runtime` (main + test) | **forbidden** | **allowed only in declared `es.wokis.jda.*` adapter packages** | **allowed only in declared `es.wokis.jda.*` adapter packages** | **allowed only in declared `es.wokis.jda.*` adapter packages** |
-| `spikes/jda-dave` (separate build; main + test) **only if retained** | **forbidden** | **allowed only in non-production package `spike.jdadave` and its subpackages** | **allowed only in non-production package `spike.jdadave` and its subpackages** | **allowed only in non-production package `spike.jdadave` and its subpackages** |
+
+The historic separate-build `spikes/jda-dave` row (non-production `spike.jdadave` allowance) is
+**removed from this matrix**: the spike was deleted on 2026-12-01, so it has no source root to scan.
+The row remains in Git history only: the spike exception was removed from the scanner policy along
+with the directory, so no live rule matches any file in the tree.
 
 **Root imports are denied regardless of package.** The root project source forbids all four vendor
 prefixes even when a root file declares `package es.wokis.jda` (or any other declared-adapter-looking
 package); **a package name alone never authorizes root imports**. Only `:jda-runtime` may import
-JDA/jda-ktx/libdave, and only inside the declared `es.wokis.jda...` adapter packages. The
-`spikes/jda-dave` row keeps its separate non-production `spike.jdadave` exception.
+JDA/jda-ktx/libdave, and only inside the declared `es.wokis.jda...` adapter packages. The historic
+`spikes/jda-dave` row kept its separate non-production `spike.jdadave` exception; that row was removed
+from the matrix when the spike was deleted on 2026-12-01.
 
-The `spikes/jda-dave` row is a **non-production spike exception**, not part of the production adapter
-allowlist; its package-boundary rule is `spike.jdadave` and its subpackages only, and the production
-adapter packages (`es.wokis.jda`, `.command`, `.player`, `.voice`) never authorize spike imports.
-**If the spike is deleted before Phase 6, that row disappears.** All other vendor imports are denied
-everywhere. The gate must be green **repo-wide** on the Kord-free tree before the Phase 6 artifact is
-produced (see Phase 6).
+The historic `spikes/jda-dave` row was a **non-production spike exception**, not part of the production
+adapter allowlist; its package-boundary rule was `spike.jdadave` and its subpackages only, and the
+production adapter packages (`es.wokis.jda`, `.command`, `.player`, `.voice`) never authorized spike
+imports. **The spike was deleted on 2026-12-01, so that row no longer applies to any file.** All other
+vendor imports are denied everywhere. The gate must be green **repo-wide** on the Kord-free tree before
+the Phase 6 artifact is produced (see Phase 6).
 
-**`spikes/jda-dave` is non-production:** before Phase 6 it is either **deleted**, or retained and
-covered by the explicit `spike.jdadave`-only row above. It is never treated as production source, and
-its allowance must not admit vendor imports into production modules. That spike choice is deliberately
-not fixed here; it must be decided before the Phase 6 import gate runs.
+**Deletion record — `spikes/jda-dave` deleted 2026-12-01.** The spike directory (its separate Gradle
+build, sources, tests and resources) was removed from the tree. It was never part of the root Gradle
+build graph, so the root build and every included module are unaffected. Earlier sections of this plan
+that describe the spike as *retained*, *tracked* or *optional* are **historical records** of the
+migration, not current repository state; Git history holds their content.
+
+**`spikes/jda-dave` is non-production and is now gone.** The plan left open the choice between
+**deleting** it before Phase 6 and retaining it under the explicit `spike.jdadave`-only row;
+**deletion was chosen and executed on 2026-12-01**. It was never treated as production source, and no
+vendor-import allowance from it entered production modules.
 
 **Root-to-adapter boundary (Phase 6).** Root `Main`/application code may call a **narrow
 lifecycle/entrypoint exposed by `:jda-runtime`**, but **root source must not import JDA/DAVE types**
@@ -2663,36 +2677,37 @@ only lexing. Each cell is an asserted expected outcome for an import resolved to
 | Phase 2 | `:jda-runtime` in `es.wokis.jda` or a declared subpackage (`es.wokis.jda.command`, `es.wokis.jda.player`, `es.wokis.jda.voice` and their subpackages) | **denied** | **allowed** | **allowed** | **allowed** |
 | Phase 2 | `:jda-runtime` outside declared packages, including `es.wokis.jdaextra` | **denied** | **denied** | **denied** | **denied** |
 | Phase 2 | `:jda-runtime` with no `package` declaration | **denied** (fail closed) | **denied** (fail closed) | **denied** (fail closed) | **denied** (fail closed) |
-| Phase 2 | `spikes/jda-dave` path | **excluded** | **excluded** | **excluded** | **excluded** |
+| Phase 2 | `spikes/jda-dave` path *(deleted 2026-12-01; fixture retained as history)* | **excluded** | **excluded** | **excluded** | **excluded** |
 | Phase 6 | Root project source (main/test), **any package including `es.wokis.jda`** | **denied** | **denied** | **denied** | **denied** |
 | Phase 6 | `:core` / `:locale-persistence` (main/test) | **denied** | **denied** | **denied** | **denied** |
 | Phase 6 | `:jda-runtime` (main/test) in a declared `es.wokis.jda.*` adapter package | **denied** | **allowed** | **allowed** | **allowed** |
 | Phase 6 | `:jda-runtime` (main/test) outside declared packages or with no `package` declaration | **denied** | **denied** | **denied** | **denied** |
-| Phase 6 | Retained `spikes/jda-dave` in non-production `spike.jdadave` or its subpackages | **denied** | **allowed** | **allowed** | **allowed** |
-| Phase 6 | Retained `spikes/jda-dave` outside `spike.jdadave` | **denied** | **denied** | **denied** | **denied** |
+| Phase 6 | Historic `spikes/jda-dave` in non-production `spike.jdadave` or its subpackages *(history, no live policy — the path was deleted 2026-12-01)* | **denied** | **allowed** | **allowed** | **allowed** |
+| Phase 6 | Historic `spikes/jda-dave` outside `spike.jdadave` *(history, no live policy — the path was deleted 2026-12-01)* | **denied** | **denied** | **denied** | **denied** |
 
 These fixtures must also exercise **aliased imports**, **wildcard imports** and **backtick-normalized
 package segments**, each resolving into the rows above. For example
 ``import dev.`kord`.core.SomeType as Alias`` is a Kord import (allowed in the Phase 2 root row, denied
 elsewhere), and `import net.dv8tion.jda.api.*` is a JDA import (denied in the root row, allowed only in
-declared adapter packages). The Phase 2 spike path remains **excluded**, not denied-by-policy, because
-it is not scanned in Phase 2 mode. **Phase 6 must include a root-project fixture whose file declares
+declared adapter packages). The Phase 2 spike path was **excluded**, not denied-by-policy, because it
+was not scanned in Phase 2 mode; **the path was deleted on 2026-12-01**, so those fixtures now describe
+policy history only. **Phase 6 must include a root-project fixture whose file declares
 `package es.wokis.jda` and imports `net.dv8tion...`; the expected outcome is denied** — package name
 alone never grants root imports.
 
 **Source-root completeness (both phases — active-mode classification).** The scanner runs in exactly one
 **active mode** at a time: **Phase 2 mode** or **Phase 6 mode**. In the active mode, every Kotlin
-**source file ending in `.kt`** under the configured Gradle Kotlin source sets (and the optional spike
-source sets when retained) must be classified **exactly once in that mode's scanner configuration**;
-otherwise the gate fails. **`*.gradle.kts` and any other `*.kts` build scripts are outside this
-scanner's source-file universe** and are not enumerated by this rule; build-script import enforcement
-would be a separate rule.
+**source file ending in `.kt`** under the configured Gradle Kotlin source sets must be classified
+**exactly once in that mode's scanner configuration**; otherwise the gate fails. **`*.gradle.kts` and
+any other `*.kts` build scripts are outside this scanner's source-file universe** and are not
+enumerated by this rule; build-script import enforcement would be a separate rule.
 
 - **Phase 2 mode** uses the Phase 2 project roots listed above (`<root>`, `core`,
-  `locale-persistence`, `jda-runtime` main/test Kotlin roots) and explicitly **excludes**
-  `spikes/jda-dave`.
-- **Phase 6 mode** uses the Kotlin roots of all projects included in the root Gradle build, plus the
-  explicit optional `spikes/jda-dave` row when retained.
+  `locale-persistence`, `jda-runtime` main/test Kotlin roots). It explicitly **excluded**
+  `spikes/jda-dave`, which was deleted on 2026-12-01.
+- **Phase 6 mode** uses the Kotlin roots of all projects included in the root Gradle build. The
+  optional `spikes/jda-dave` row was dropped when the spike was deleted on 2026-12-01; no spike root
+  exists in this mode.
 
 A shared physical root appears in the Phase 2 and Phase 6 mode lists, but within one active mode it
 belongs to **only one category** — it cannot be both scanned and excluded in the same mode. **Unknown or
@@ -3582,9 +3597,9 @@ point where the root runtime code/build itself changes.
   apply the module split above — root project source and `:core` / `:locale-persistence` forbid all four
   prefixes, and only `:jda-runtime` may import JDA/jda-ktx/libdave, within the declared adapter packages
   (`es.wokis.jda`, `.command`, `.player`, `.voice` and subpackages). `spikes/jda-dave`
-  is non-production: delete it before this gate, or retain it under the explicit non-production
-  `spike.jdadave`-package row in the Phase 6 matrix (see the Phase 2 scanner subsection for the exact
-  rule).
+  was non-production and has been **deleted (2026-12-01)**, so no spike row remains to choose between
+  at this gate; the non-production `spike.jdadave`-package row it used to occupy is history only (see
+  the Phase 2 scanner subsection for the exact rule and the deletion record).
 - Update the SonarCloud build job to set up **JDK 21 explicitly**, and make that build/CI gate
   pass. The Detekt workflow already sets up JDK 21, so leave its JDK step unchanged. This is
   **R3**, a go/no-go gate.
@@ -3618,9 +3633,9 @@ point where the root runtime code/build itself changes.
   import JDA/jda-ktx/libdave, and only inside the declared `es.wokis.jda.*` adapter packages. This is an
   **import-declaration gate only**; it does not inspect public signatures or fully qualified references,
   and no separate reflection gate is approved. Core
-  tests mock neutral ports, not library types. `spikes/jda-dave` is either deleted or covered by the
-  explicit non-production `spike.jdadave`-package matrix row; it is never production source, and that
-  exception is not part of the production adapter allowlist.
+  tests mock neutral ports, not library types. `spikes/jda-dave` was **deleted on 2026-12-01**, so no
+  non-production `spike.jdadave`-package exception is live: it was never production source, it is not
+  part of the production adapter allowlist, and it no longer exists in the tree.
 - The root version catalog resolves the tested stack: **JDA 6.7.0**, **libdave 0.2.0** including
   `adapter-jda` and the Linux x86_64 natives, with no spike-local force or override carrying the
   runtime. **jda-ktx is conditional**: if jda-ktx is the selected path, record and verify the exact
@@ -3674,6 +3689,10 @@ makes it one. It is post-migration follow-up work that runs **after Phase 7**.
   **regular merge commit** against the epic integration branch.
 - Leave the parked PRs/branches untouched as history; re-scope or close them only when the replacement
   lands.
+- **Backlog (deferred infra) — CI Sonar cache + build cache + seed job:** `build sonar` is one task
+  graph (no double compile) but runs cold on every new PR (ref-scoped caches, no `master`/base seed).
+  Fix: `setup-gradle@v4` + JDK 21 + `test sonar --build-cache` + seed job on `master`+epic + weekly
+  cron; expected ~6 min → ~3 min warm. **Deferred — revisit post-parity.**
 
 **Exit criteria**
 - Each parked PR is merged/replaced or explicitly re-scoped, with its own tests, through a new child
@@ -3812,10 +3831,12 @@ accepted risk, and a documented blocker does not close a gate.
   gate was evaluated by the passing SonarCloud checks on `a830bb6`; later heads are read live from
   GitHub rather than asserted here.
 - `.opencode/opencode.json`, this migration plan (`docs/migrations/kord-to-jda.md`) and
-  `spikes/jda-dave/**` are **tracked** in the epic branch history: `8ca6242` recorded them on the
+  `spikes/jda-dave/**` were **tracked** in the epic branch history: `8ca6242` recorded them on the
   former working branch, `5aad7c7` brought them into the epic branch and `c00bdf1` carried them
   forward with the #116 squash merge. They are part of the migration record and are expected to be
-  updated as the migration proceeds.
+  updated as the migration proceeds. **`spikes/jda-dave` was deleted from the tree on 2026-12-01**
+  (historical record only: the tracked files remain in Git history, and the spike was never part of the
+  root Gradle build graph).
 - The Phase 1B negative-test packaging (`fatJarWithoutDaveNative`, `verifyNegativeTestJar`), its
   runbook section, the Phase 1B plan edits and the 2026-11-08 pass record were committed on the child
   branch `feature/114-native-failfast-check`, whose PR #116 was **squash-merged** into the epic branch
