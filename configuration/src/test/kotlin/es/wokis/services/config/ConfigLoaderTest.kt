@@ -219,6 +219,40 @@ class ConfigLoaderTest {
     }
 
     @Test
+    fun `Given an older config without the Invidious section When load runs Then safe defaults apply`() {
+        val content = configJson().replace(
+            ",\n  \"invidious\": {\"enabled\": false, \"base_url\": \"\", \"token\": \"\", " +
+                "\"use_invidious_proxy\": true}\n}",
+            "\n}",
+        )
+        val target = writeConfig(content)
+
+        val loaded = ConfigLoader().load(target)
+
+        assertFalse(loaded.invidious.enabled)
+        assertEquals("", loaded.invidious.baseUrl)
+        assertEquals("", loaded.invidious.token)
+    }
+
+    @Test
+    fun `Given an Invidious token When load runs Then keep it verbatim`() {
+        val content = configJson().replace(
+            "\"invidious\": {\"enabled\": false, \"base_url\": \"\", \"token\": \"\", " +
+                "\"use_invidious_proxy\": true}",
+            "\"invidious\": {\"enabled\": true, \"base_url\": \"https://inv.example\", " +
+                "\"token\": \"$SECRET_TOKEN\", \"use_invidious_proxy\": false}",
+        )
+        val target = writeConfig(content)
+
+        val loaded = ConfigLoader().load(target)
+
+        assertTrue(loaded.invidious.enabled)
+        assertEquals("https://inv.example", loaded.invidious.baseUrl)
+        assertEquals(SECRET_TOKEN, loaded.invidious.token)
+        assertFalse(loaded.invidious.useInvidiousProxy)
+    }
+
+    @Test
     fun `Given nullable YouTube credentials When load runs Then preserve null and empty values exactly`() {
         val target = writeConfig(
             configJson(
@@ -319,7 +353,11 @@ class ConfigLoaderTest {
         appendLine("  \"tidal\": {\"enabled\": false, \"country_code\": \"ES\", \"token\": \"\"},")
         appendLine(
             "  \"kokoro\": {\"base_url\": \"\", \"default_voice\": \"\", " +
-                "\"default_speed\": 1.0, \"default_lang_code\": \"\"}",
+                "\"default_speed\": 1.0, \"default_lang_code\": \"\"},",
+        )
+        appendLine(
+            "  \"invidious\": {\"enabled\": false, \"base_url\": \"\", \"token\": \"\", " +
+                "\"use_invidious_proxy\": true}",
         )
         appendLine("}")
     }

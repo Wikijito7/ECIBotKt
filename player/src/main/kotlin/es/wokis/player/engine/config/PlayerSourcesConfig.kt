@@ -7,6 +7,7 @@ data class PlayerSourcesConfig(
     val spotify: SpotifySourceConfig = SpotifySourceConfig(),
     val tidal: TidalSourceConfig = TidalSourceConfig(),
     val kokoro: KokoroSourceConfig = KokoroSourceConfig(),
+    val invidious: InvidiousSourceConfig = InvidiousSourceConfig(),
 )
 
 data class YoutubeSourceConfig(
@@ -42,4 +43,11 @@ data class KokoroSourceConfig(
     val defaultVoice: String = "",
     val defaultSpeed: Float = 1.0f,
     val defaultLangCode: String = "",
+)
+
+data class InvidiousSourceConfig(
+    val enabled: Boolean = false,
+    val baseUrl: String = "",
+    val token: String = "",
+    val useInvidiousProxy: Boolean = true,
 )

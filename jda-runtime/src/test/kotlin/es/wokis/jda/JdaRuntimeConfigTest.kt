@@ -3,6 +3,7 @@ package es.wokis.jda
 import es.wokis.exceptions.EmptyDeezerMasterDecryptionKeyException
 import es.wokis.exceptions.EmptyDiscordTokenException
 import es.wokis.player.engine.config.DeezerSourceConfig
+import es.wokis.player.engine.config.InvidiousSourceConfig
 import es.wokis.player.engine.config.KokoroSourceConfig
 import es.wokis.player.engine.config.PlayerSourcesConfig
 import es.wokis.player.engine.config.SpotifySourceConfig
@@ -15,6 +16,7 @@ import es.wokis.services.config.DEFAULT_CONFIG_PATH
 import es.wokis.services.config.DatabaseConfig
 import es.wokis.services.config.DeezerConfig
 import es.wokis.services.config.HuggingChatConfig
+import es.wokis.services.config.InvidiousConfig
 import es.wokis.services.config.KokoroConfig
 import es.wokis.services.config.SpotifyConfig
 import es.wokis.services.config.TidalConfig
@@ -64,6 +66,12 @@ class JdaRuntimeConfigTest {
                 defaultVoice = "",
                 defaultSpeed = 1.0f,
                 defaultLangCode = "es",
+            ),
+            invidious = InvidiousConfig(
+                enabled = true,
+                baseUrl = INVIDIOUS_URL_SENTINEL,
+                token = INVIDIOUS_TOKEN_SENTINEL,
+                useInvidiousProxy = false,
             ),
         )
 
@@ -276,6 +284,12 @@ class JdaRuntimeConfigTest {
             defaultSpeed = 1.0f,
             defaultLangCode = "es",
         ),
+        invidious = InvidiousSourceConfig(
+            enabled = true,
+            baseUrl = INVIDIOUS_URL_SENTINEL,
+            token = INVIDIOUS_TOKEN_SENTINEL,
+            useInvidiousProxy = false,
+        ),
     )
 
     private fun sampleConfig(
@@ -288,6 +302,7 @@ class JdaRuntimeConfigTest {
         spotify: SpotifyConfig = SpotifyConfig(false, "", "", ""),
         tidal: TidalConfig = TidalConfig(false, "ES", ""),
         kokoro: KokoroConfig = KokoroConfig("", "", 1.0f, ""),
+        invidious: InvidiousConfig = InvidiousConfig(),
     ): Config = Config(
         discordBotToken = token,
         debug = debug,
@@ -298,6 +313,7 @@ class JdaRuntimeConfigTest {
         spotify = spotify,
         tidal = tidal,
         kokoro = kokoro,
+        invidious = invidious,
     )
 
     private companion object {
@@ -310,5 +326,7 @@ class JdaRuntimeConfigTest {
         private const val SPOTIFY_CLIENT_SECRET_SENTINEL = "spotify-client-secret-sentinel"
         private const val TIDAL_TOKEN_SENTINEL = "tidal-token-sentinel"
         private const val KOKORO_URL_SENTINEL = "kokoro-url-sentinel"
+        private const val INVIDIOUS_URL_SENTINEL = "https://invidious.example"
+        private const val INVIDIOUS_TOKEN_SENTINEL = "invidious-token-sentinel"
     }
 }

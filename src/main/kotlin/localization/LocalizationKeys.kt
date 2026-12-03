@@ -42,6 +42,7 @@ object LocalizationKeys {
     const val TTS_COMMAND_DESCRIPTION = "tts_command_description"
     const val TTS_COMMAND_INPUT_DESCRIPTION = "tts_command_input_description"
     const val TTS_COMMAND_RESPONSE = "tts_command_response"
+    const val TTS_TRACK_TITLE = "tts_track_title"
     const val PLAYER_COMMAND_DESCRIPTION = "player_command_description"
     const val PLAYER_TITLE = "player_title"
     const val PLAYER_CURRENT_TRACK = "player_current_track"

@@ -456,6 +456,8 @@ internal class LavaPlayerEngine internal constructor(
 
             is EngineCommand.TrackStarted -> handleTrackStarted(command.track)
 
+            is EngineCommand.TrackFailed -> handleTrackFailed(command.track, command.exception)
+
             is EngineCommand.TrackEnded -> handleTrackEnded(command.track, command.reason)
 
             is EngineCommand.Retry -> handleRetry(command.track, command.attempt)
@@ -601,13 +603,29 @@ internal class LavaPlayerEngine internal constructor(
         }
     }
 
+    /** Lavaplayer dispatches this just before the matching `TrackEnded`, so the actor sees it first. */
+    private fun handleTrackFailed(track: AudioTrack, exception: FriendlyException) {
+        val current = state.current ?: return
+        if (current.track !== track) return
+        when (exception) {
+            is NonRetryableTrackException -> {
+                LOG.warn("Skipping track '{}' after a permanent failure: {}", track.identifier, exception.message)
+                state = state.copy(current = current.copy(nonRetryable = true))
+            }
+            is RateLimitedException -> {
+                LOG.warn("Rate limited on track '{}': {}", track.identifier, exception.message)
+                state = state.copy(current = current.copy(retryAfterMillis = exception.retryAfterMillis))
+            }
+        }
+    }
+
     private fun handleTrackEnded(track: AudioTrack?, endReason: AudioTrackEndReason?) {
         if (state.terminated) return
         val current = state.current
         if (current == null || (track != null && current.track !== track)) return
 
-        if (endReason in RETRYABLE_END_REASONS && retryAttempt < MAX_RETRIES) {
-            scheduleRetry(current.track)
+        if (!current.nonRetryable && endReason in RETRYABLE_END_REASONS && retryAttempt < MAX_RETRIES) {
+            scheduleRetry(current.track, current.retryAfterMillis)
             return
         }
 
@@ -618,12 +636,14 @@ internal class LavaPlayerEngine internal constructor(
         playNext()
     }
 
-    private fun scheduleRetry(track: AudioTrack) {
+    private fun scheduleRetry(track: AudioTrack, retryAfterMillis: Long) {
         retryAttempt += 1
         val attempt = retryAttempt
+        val delayMillis = maxOf(retryAfterMillis, min(MAX_BACKOFF_MILLIS, FIRST_BACKOFF_MILLIS * attempt))
+        state = state.copy(current = state.current?.copy(retryAfterMillis = 0L))
         retryJob?.cancel()
         retryJob = scope.launch {
-            delay(min(MAX_BACKOFF_MILLIS, FIRST_BACKOFF_MILLIS * attempt).milliseconds)
+            delay(delayMillis.milliseconds)
             mailbox.send(EngineCommand.Retry(track, attempt))
         }
     }
@@ -645,7 +665,10 @@ internal class LavaPlayerEngine internal constructor(
             if (failure is Error) throw failure
             return
         }
-        state = state.copy(current = current.copy(track = clone), terminated = false)
+        state = state.copy(
+            current = current.copy(track = clone, nonRetryable = false, retryAfterMillis = 0L),
+            terminated = false,
+        )
         emitQueueChanged()
     }
 
@@ -720,12 +743,26 @@ internal class LavaPlayerEngine internal constructor(
         override fun onTrackEnd(player: AudioPlayer?, track: AudioTrack?, endReason: AudioTrackEndReason?) {
             mailbox.trySend(EngineCommand.TrackEnded(track, endReason))
         }
+
+        override fun onTrackException(
+            player: AudioPlayer?,
+            track: AudioTrack?,
+            exception: FriendlyException?,
+        ) {
+            if (track != null && exception != null) {
+                mailbox.trySend(EngineCommand.TrackFailed(track, exception))
+            }
+        }
     }
 
     private data class QueuedTrack(
         val track: AudioTrack,
         val customName: String? = null,
         val customFavicon: String? = null,
+        /** Set by a permanent per-track failure so the end handler skips the retry policy. */
+        val nonRetryable: Boolean = false,
+        /** Delay requested by a rate-limited provider, applied to the next retry. */
+        val retryAfterMillis: Long = 0L,
     )
 
     private data class EngineState(
@@ -842,6 +879,8 @@ internal class LavaPlayerEngine internal constructor(
         data class PlaybackFailed(val error: Throwable) : EngineCommand
 
         data class TrackStarted(val track: AudioTrack) : EngineCommand
+
+        data class TrackFailed(val track: AudioTrack, val exception: FriendlyException) : EngineCommand
 
         data class TrackEnded(val track: AudioTrack?, val reason: AudioTrackEndReason?) : EngineCommand
 

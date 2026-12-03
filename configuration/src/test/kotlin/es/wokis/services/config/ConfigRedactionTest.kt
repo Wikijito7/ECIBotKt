@@ -8,54 +8,12 @@ class ConfigRedactionTest {
 
     @Test
     fun `Given sentinel credentials When Config is rendered Then no token provider or database secret is exposed`() {
-        val config = Config(
-            discordBotToken = TOKEN_SENTINEL,
-            debug = true,
-            database = DatabaseConfig(
-                enabled = true,
-                username = DATABASE_USER_SENTINEL,
-                password = DATABASE_PASSWORD_SENTINEL,
-                database = DATABASE_NAME_SENTINEL,
-            ),
-            youtube = YouTubeConfig(
-                enabled = true,
-                oauth2Token = YOUTUBE_OAUTH2_SENTINEL,
-                poToken = YOUTUBE_PO_TOKEN_SENTINEL,
-                visitorData = YOUTUBE_VISITOR_SENTINEL,
-                remoteCipherUrl = YOUTUBE_REMOTE_URL_SENTINEL,
-                remoteCipherPassword = YOUTUBE_REMOTE_PASSWORD_SENTINEL,
-            ),
-            huggingChat = HuggingChatConfig(
-                enabled = true,
-                user = HUGGING_USER_SENTINEL,
-                password = HUGGING_PASSWORD_SENTINEL,
-            ),
-            deezer = DeezerConfig(
-                enabled = true,
-                masterDecryptionKey = DEEZER_KEY_SENTINEL,
-                arlToken = DEEZER_ARL_SENTINEL,
-            ),
-            spotify = SpotifyConfig(
-                enabled = true,
-                clientId = SPOTIFY_CLIENT_ID_SENTINEL,
-                clientSecret = SPOTIFY_CLIENT_SECRET_SENTINEL,
-                customEndpoint = SPOTIFY_ENDPOINT_SENTINEL,
-            ),
-            tidal = TidalConfig(
-                enabled = true,
-                countryCode = "ES",
-                token = TIDAL_TOKEN_SENTINEL,
-            ),
-            kokoro = KokoroConfig(
-                baseUrl = KOKORO_URL_SENTINEL,
-                defaultVoice = KOKORO_VOICE_SENTINEL,
-                defaultSpeed = KOKORO_SPEED_SENTINEL,
-                defaultLangCode = KOKORO_LANG_SENTINEL,
-            ),
-        )
+        val rendered = sentinelConfig().toString()
 
-        val rendered = config.toString()
+        assertRedactedConfig(rendered)
+    }
 
+    private fun assertRedactedConfig(rendered: String) {
         SENSITIVE_VALUES.forEach { sentinel ->
             assertFalse(rendered.contains(sentinel), "Config.toString leaked a configured secret: $sentinel")
         }
@@ -67,6 +25,80 @@ class ConfigRedactionTest {
         assertTrue(rendered.contains("spotifyEnabled=true"))
         assertTrue(rendered.contains("tidalEnabled=true"))
         assertTrue(rendered.contains("kokoroBaseUrlSet=true"))
+        assertTrue(rendered.contains("invidiousEnabled=true"))
+    }
+
+    private fun sentinelConfig(): Config = Config(
+        discordBotToken = TOKEN_SENTINEL,
+        debug = true,
+        database = DatabaseConfig(
+            enabled = true,
+            username = DATABASE_USER_SENTINEL,
+            password = DATABASE_PASSWORD_SENTINEL,
+            database = DATABASE_NAME_SENTINEL,
+        ),
+        youtube = YouTubeConfig(
+            enabled = true,
+            oauth2Token = YOUTUBE_OAUTH2_SENTINEL,
+            poToken = YOUTUBE_PO_TOKEN_SENTINEL,
+            visitorData = YOUTUBE_VISITOR_SENTINEL,
+            remoteCipherUrl = YOUTUBE_REMOTE_URL_SENTINEL,
+            remoteCipherPassword = YOUTUBE_REMOTE_PASSWORD_SENTINEL,
+        ),
+        huggingChat = HuggingChatConfig(
+            enabled = true,
+            user = HUGGING_USER_SENTINEL,
+            password = HUGGING_PASSWORD_SENTINEL,
+        ),
+        deezer = DeezerConfig(
+            enabled = true,
+            masterDecryptionKey = DEEZER_KEY_SENTINEL,
+            arlToken = DEEZER_ARL_SENTINEL,
+        ),
+        spotify = SpotifyConfig(
+            enabled = true,
+            clientId = SPOTIFY_CLIENT_ID_SENTINEL,
+            clientSecret = SPOTIFY_CLIENT_SECRET_SENTINEL,
+            customEndpoint = SPOTIFY_ENDPOINT_SENTINEL,
+        ),
+        tidal = TidalConfig(
+            enabled = true,
+            countryCode = "ES",
+            token = TIDAL_TOKEN_SENTINEL,
+        ),
+        kokoro = KokoroConfig(
+            baseUrl = KOKORO_URL_SENTINEL,
+            defaultVoice = KOKORO_VOICE_SENTINEL,
+            defaultSpeed = KOKORO_SPEED_SENTINEL,
+            defaultLangCode = KOKORO_LANG_SENTINEL,
+        ),
+        invidious = InvidiousConfig(
+            enabled = true,
+            baseUrl = INVIDIOUS_URL_SENTINEL,
+            token = INVIDIOUS_TOKEN_SENTINEL,
+            useInvidiousProxy = false,
+        ),
+    )
+
+    @Test
+    fun `Given an Invidious section When rendered standalone Then hide its endpoint URL and token`() {
+        val invidious = InvidiousConfig(
+            enabled = true,
+            baseUrl = INVIDIOUS_URL_SENTINEL,
+            token = INVIDIOUS_TOKEN_SENTINEL,
+            useInvidiousProxy = false,
+        )
+
+        val rendered = invidious.toString()
+
+        listOf(INVIDIOUS_URL_SENTINEL, INVIDIOUS_TOKEN_SENTINEL).forEach { sentinel ->
+            assertFalse(rendered.contains(sentinel), "InvidiousConfig.toString leaked a value: $sentinel")
+        }
+        assertTrue(rendered.contains("InvidiousConfig("))
+        assertTrue(rendered.contains("enabled=true"))
+        assertTrue(rendered.contains("baseUrlSet=true"))
+        assertTrue(rendered.contains("tokenSet=true"))
+        assertTrue(rendered.contains("useInvidiousProxy=false"))
     }
 
     @Test
@@ -301,6 +333,8 @@ class ConfigRedactionTest {
         private const val KOKORO_VOICE_SENTINEL = "redaction-kokoro-voice-sentinel"
         private const val KOKORO_LANG_SENTINEL = "redaction-kokoro-lang-sentinel"
         private const val KOKORO_SPEED_SENTINEL = 7.37f
+        private const val INVIDIOUS_URL_SENTINEL = "redaction-invidious-url-sentinel"
+        private const val INVIDIOUS_TOKEN_SENTINEL = "redaction-invidious-token-sentinel"
 
         private val SENSITIVE_VALUES = listOf(
             TOKEN_SENTINEL,
@@ -324,6 +358,8 @@ class ConfigRedactionTest {
             KOKORO_VOICE_SENTINEL,
             KOKORO_LANG_SENTINEL,
             KOKORO_SPEED_SENTINEL.toString(),
+            INVIDIOUS_URL_SENTINEL,
+            INVIDIOUS_TOKEN_SENTINEL,
         )
     }
 }

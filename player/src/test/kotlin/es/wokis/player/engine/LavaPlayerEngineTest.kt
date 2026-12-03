@@ -2,6 +2,7 @@ package es.wokis.player.engine
 
 import com.sedmelluq.discord.lavaplayer.player.AudioLoadResultHandler
 import com.sedmelluq.discord.lavaplayer.player.event.TrackEndEvent
+import com.sedmelluq.discord.lavaplayer.player.event.TrackExceptionEvent
 import com.sedmelluq.discord.lavaplayer.tools.FriendlyException
 import com.sedmelluq.discord.lavaplayer.track.AudioPlaylist
 import com.sedmelluq.discord.lavaplayer.track.AudioTrackEndReason
@@ -251,6 +252,48 @@ class LavaPlayerEngineTest {
             awaitUntil { harness.engine.snapshot().current?.identifier == "one" }
             val listener = harness.player.listeners.single()
 
+            listener.onEvent(TrackEndEvent(harness.player, track, AudioTrackEndReason.LOAD_FAILED))
+
+            awaitUntil(3_000) { harness.player.startedTracks.size >= 2 }
+            assertEquals("one", harness.player.currentTrack?.identifier)
+        } finally {
+            harness.close()
+        }
+    }
+
+    @Test
+    fun `Given a non-retryable failure When the track ends Then the next track starts without a retry`() = runBlocking {
+        val harness = EngineHarness()
+        val first = harness.track("one")
+        harness.track("two")
+        try {
+            harness.engine.loadAndPlayMultiple(listOf("one", "two"))
+            awaitUntil { harness.engine.snapshot().current?.identifier == "one" }
+            val listener = harness.player.listeners.single()
+
+            listener.onEvent(
+                TrackExceptionEvent(harness.player, first, NonRetryableTrackException("no playable stream")),
+            )
+            listener.onEvent(TrackEndEvent(harness.player, first, AudioTrackEndReason.LOAD_FAILED))
+
+            awaitUntil { harness.engine.snapshot().current?.identifier == "two" }
+            assertEquals(1, harness.player.startedTracks.count { it.identifier == "one" })
+            assertEquals("two", harness.player.currentTrack?.identifier)
+        } finally {
+            harness.close()
+        }
+    }
+
+    @Test
+    fun `Given a rate-limited failure When the track ends Then retry happens after the requested delay`() = runBlocking {
+        val harness = EngineHarness()
+        val track = harness.track("one")
+        try {
+            harness.engine.loadAndPlay("one")
+            awaitUntil { harness.engine.snapshot().current?.identifier == "one" }
+            val listener = harness.player.listeners.single()
+
+            listener.onEvent(TrackExceptionEvent(harness.player, track, RateLimitedException(500)))
             listener.onEvent(TrackEndEvent(harness.player, track, AudioTrackEndReason.LOAD_FAILED))
 
             awaitUntil(3_000) { harness.player.startedTracks.size >= 2 }
