@@ -2,8 +2,6 @@ package commands.next
 
 import dev.kord.common.Locale
 import dev.kord.core.entity.interaction.ChatInputCommandInteraction
-import dev.kord.rest.builder.interaction.GlobalMultiApplicationCommandBuilder
-import es.wokis.commands.CommandName
 import es.wokis.commands.next.NextCommand
 import es.wokis.services.lavaplayer.GuildLavaPlayerService
 import es.wokis.services.lavaplayer.model.TrackBO
@@ -131,10 +129,10 @@ class NextCommandTest {
                 every { guildId.value } returns null
             }
         }
-        val mockTrack: TrackBO = mockk(relaxed = true)
+        val mockTrack: TrackBO = TrackBO(identifier = "id", title = "title", author = "author")
         val lavaPlayerService = mockk<GuildLavaPlayerService> {
             every { isQueueEmpty() } returns false
-            every { moveTrackToNext(searchTerm) } returns mockTrack
+            coEvery { moveTrackToNext(searchTerm) } returns mockTrack
         }
 
         coEvery {
@@ -183,7 +181,7 @@ class NextCommandTest {
         }
         val lavaPlayerService = mockk<GuildLavaPlayerService> {
             every { isQueueEmpty() } returns false
-            every { moveTrackToNext(searchTerm) } returns null
+            coEvery { moveTrackToNext(searchTerm) } returns null
             justRun { loadAndPlay(any(), any()) }
         }
 

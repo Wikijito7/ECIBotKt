@@ -1,9 +1,7 @@
 package es.wokis.services.lavaplayer.model
 
-import com.sedmelluq.discord.lavaplayer.track.AudioTrack
-
-data class TrackBO(
-    val customName: String? = null,
-    val customFavicon: String? = null,
-    val audioTrack: AudioTrack
-)
+/**
+ * Kord-side compatibility alias for the shared [es.wokis.player.engine.model.PlayerTrack];
+ * commands keep importing `TrackBO` so presentation code does not depend on the engine directly.
+ */
+typealias TrackBO = es.wokis.player.engine.model.PlayerTrack

@@ -1,5 +1,45 @@
 package es.wokis.utils
 
 import dev.kord.common.Locale
+import dev.kord.common.entity.Snowflake
+import es.wokis.domain.locale.DiscordLocaleCatalog
+import es.wokis.domain.locale.LocaleCode
+import es.wokis.domain.model.GuildId
 
-fun Locale?.orDefaultLocale() = this ?: Locale.ENGLISH_UNITED_STATES
+/*
+ * Kord edge adapter for the neutral domain types. All Kord locale/ID conversions live here so the
+ * domain, repository and persistence layers stay free of Kord types.
+ */
+
+fun Locale?.orDefaultLocale(): Locale = this ?: Locale.ENGLISH_UNITED_STATES
+
+fun Snowflake.toGuildId(): GuildId = GuildId(value)
+
+/**
+ * Canonical tags to Kord [Locale]s, taken from [DiscordLocaleCatalog] so tags Kord does not model
+ * in `Locale.ALL` (notably `ar` and `he`) stay selectable.
+ */
+val DISCORD_LOCALE_MAP: Map<String, Locale> = DiscordLocaleCatalog.supportedLocales.associate { localeCode ->
+    localeCode.value to localeCode.toKordLocale()
+}
+
+/**
+ * Converts a Kord [Locale] to its neutral [LocaleCode].
+ *
+ * @throws IllegalArgumentException when the locale is not in the canonical catalog.
+ */
+fun Locale.toLocaleCode(): LocaleCode = toLocaleCodeOrNull()
+    ?: throw IllegalArgumentException("Unknown locale: $this")
+
+/** Converts a Kord [Locale] to its neutral [LocaleCode], or `null` when it is not in the catalog. */
+fun Locale.toLocaleCodeOrNull(): LocaleCode? = DiscordLocaleCatalog.find(toDiscordTag())
+
+/** Converts a canonical catalog [LocaleCode] to a Kord [Locale]; non-catalog tags map to `null`. */
+fun LocaleCode.toKordLocaleOrNull(): Locale? = DiscordLocaleCatalog.find(value)?.toKordLocale()
+
+private fun LocaleCode.toKordLocale(): Locale {
+    val parts = value.split("-", limit = 2)
+    return Locale(language = parts.first(), country = parts.getOrNull(1))
+}
+
+private fun Locale.toDiscordTag(): String = listOfNotNull(language, country).joinToString("-")

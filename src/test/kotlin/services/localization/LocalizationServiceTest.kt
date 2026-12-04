@@ -3,14 +3,17 @@ package services.localization
 import dev.kord.common.Locale
 import dev.kord.common.entity.Snowflake
 import es.wokis.domain.locale.GetGuildLocaleUseCase
+import es.wokis.domain.locale.LocaleCode
+import es.wokis.domain.model.GuildId
 import es.wokis.services.localization.LocalizationService
 import es.wokis.services.localization.NoLocalizationFoundException
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
+import kotlin.test.assertFailsWith
 
 class LocalizationServiceTest {
 
@@ -49,7 +52,54 @@ class LocalizationServiceTest {
         val key = "test_command_description"
         val guildId = Snowflake(123)
         val expected = "ke dise iyo"
-        coEvery { getGuildLocaleUseCase(guildId) } returns Locale.SPANISH_SPAIN
+        coEvery { getGuildLocaleUseCase(GuildId(123uL)) } returns LocaleCode("es-ES")
+
+        val actual = localizationService.getString(key, guildId = guildId)
+
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `Given guildId When getString is called Then use case receives neutral guild id`() = runTest {
+        val key = "test_command_description"
+        val guildId = Snowflake(123)
+        coEvery { getGuildLocaleUseCase(GuildId(123uL)) } returns LocaleCode("es-ES")
+
+        localizationService.getString(key, guildId = guildId)
+
+        coVerify(exactly = 1) { getGuildLocaleUseCase(GuildId(123uL)) }
+    }
+
+    @Test
+    fun `Given guildId with no custom locale When getString is called with discordLocale Then return interaction locale`() = runTest {
+        val key = "test_command_description"
+        val guildId = Snowflake(123)
+        val expected = "ke dise iyo"
+        coEvery { getGuildLocaleUseCase(GuildId(123uL)) } returns null
+
+        val actual = localizationService.getString(key, guildId = guildId, discordLocale = Locale.SPANISH_SPAIN)
+
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `Given invalid persisted locale When getString is called with discordLocale Then fall back to interaction locale`() = runTest {
+        val key = "test_command_description"
+        val guildId = Snowflake(123)
+        val expected = "ke dise iyo"
+        coEvery { getGuildLocaleUseCase(GuildId(123uL)) } returns LocaleCode("not-a-locale")
+
+        val actual = localizationService.getString(key, guildId = guildId, discordLocale = Locale.SPANISH_SPAIN)
+
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `Given invalid persisted locale When getString is called without discordLocale Then fall back to US English`() = runTest {
+        val key = "test_command_description"
+        val guildId = Snowflake(123)
+        val expected = "test in junit tests"
+        coEvery { getGuildLocaleUseCase(GuildId(123uL)) } returns LocaleCode("not-a-locale")
 
         // When
         val actual = localizationService.getString(key, guildId = guildId)
@@ -72,6 +122,34 @@ class LocalizationServiceTest {
     }
 
     @Test
+    fun `Given Arabic or Hebrew When getString is called Then fall back to US English`() = runTest {
+        val key = "test_command_description"
+        val expected = "test in junit tests"
+
+        // When / Then: both tags exist in the canonical catalog but have no translation file
+        listOf(Locale("ar"), Locale("he")).forEach { locale ->
+            assertEquals(expected, localizationService.getString(key, discordLocale = locale), locale.toString())
+        }
+    }
+
+    @Test
+    fun `Given a persisted Arabic locale When getString is called Then keep the valid locale and fall back per key`() = runTest {
+        val key = "test_command_description"
+        val guildId = Snowflake(123)
+        val expected = "test in junit tests"
+        coEvery { getGuildLocaleUseCase(GuildId(123uL)) } returns LocaleCode("ar")
+
+        val actual = localizationService.getString(
+            key,
+            guildId = guildId,
+            discordLocale = Locale.SPANISH_SPAIN,
+        )
+
+        // Then: the persisted valid locale wins over the guild default, then the key falls back
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `Given key When getLocalizations is called Then return all localized string`() {
         // Given
         val key = "test_command_description"
@@ -88,12 +166,9 @@ class LocalizationServiceTest {
         // Given
         val key = "totally_unknown_key"
 
-        try {
-            // When
+        // When / Then
+        assertFailsWith<NoLocalizationFoundException> {
             localizationService.getString(key)
-        } catch (exception: Exception) {
-            // Then
-            assertTrue(exception is NoLocalizationFoundException)
         }
     }
 
@@ -102,12 +177,9 @@ class LocalizationServiceTest {
         // Given
         val key = "totally_unknown_key"
 
-        try {
-            // When
+        // When / Then
+        assertFailsWith<NoLocalizationFoundException> {
             localizationService.getString(key, discordLocale = Locale.BULGARIAN)
-        } catch (exception: Exception) {
-            // Then
-            assertTrue(exception is NoLocalizationFoundException)
         }
     }
 
@@ -116,12 +188,9 @@ class LocalizationServiceTest {
         // Given
         val key = "totally_unknown_key"
 
-        try {
-            // When
+        // When / Then
+        assertFailsWith<NoLocalizationFoundException> {
             localizationService.getLocalizations(key)
-        } catch (exception: Exception) {
-            // Then
-            assertTrue(exception is NoLocalizationFoundException)
         }
     }
 
@@ -145,7 +214,11 @@ class LocalizationServiceTest {
         val result = "esta string tiene argumentos, yay!"
 
         // When
-        val actual = localizationService.getStringFormat(key, discordLocale = Locale.SPANISH_SPAIN, arguments = arrayOf("yay!"))
+        val actual = localizationService.getStringFormat(
+            key,
+            discordLocale = Locale.SPANISH_SPAIN,
+            arguments = arrayOf("yay!")
+        )
 
         // Then
         assertEquals(result, actual)
@@ -157,12 +230,29 @@ class LocalizationServiceTest {
         val key = "test_args_string"
         val guildId = Snowflake(123)
         val result = "esta string tiene argumentos, yay!"
-        coEvery { getGuildLocaleUseCase(guildId) } returns Locale.SPANISH_SPAIN
+        coEvery { getGuildLocaleUseCase(GuildId(123uL)) } returns LocaleCode("es-ES")
 
         // When
         val actual = localizationService.getStringFormat(key, guildId = guildId, arguments = arrayOf("yay!"))
 
         // Then
+        assertEquals(result, actual)
+    }
+
+    @Test
+    fun `Given invalid persisted locale When getStringFormat is used with discordLocale Then fall back to interaction locale`() = runTest {
+        val key = "test_args_string"
+        val guildId = Snowflake(123)
+        val result = "esta string tiene argumentos, yay!"
+        coEvery { getGuildLocaleUseCase(GuildId(123uL)) } returns LocaleCode("not-a-locale")
+
+        val actual = localizationService.getStringFormat(
+            key,
+            guildId = guildId,
+            discordLocale = Locale.SPANISH_SPAIN,
+            arguments = arrayOf("yay!")
+        )
+
         assertEquals(result, actual)
     }
 
@@ -173,7 +263,11 @@ class LocalizationServiceTest {
         val result = "this string has arguments, yay!"
 
         // When
-        val actual = localizationService.getStringFormat(key, discordLocale = Locale.FRENCH, arguments = arrayOf("yay!"))
+        val actual = localizationService.getStringFormat(
+            key,
+            discordLocale = Locale.FRENCH,
+            arguments = arrayOf("yay!")
+        )
 
         // Then
         assertEquals(result, actual)

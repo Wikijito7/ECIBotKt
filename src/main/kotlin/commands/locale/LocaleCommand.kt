@@ -1,5 +1,6 @@
 package es.wokis.commands.locale
 
+import dev.kord.common.Locale
 import dev.kord.common.entity.Choice
 import dev.kord.common.entity.Permission
 import dev.kord.common.entity.Permissions
@@ -14,14 +15,25 @@ import dev.kord.rest.builder.interaction.string
 import es.wokis.commands.Autocomplete
 import es.wokis.commands.Command
 import es.wokis.commands.CommandName
-import es.wokis.data.locale.DISCORD_LOCALE_MAP
-import es.wokis.data.locale.RESET_LOCALE_VALUE
+import es.wokis.constants.MAX_AUTOCOMPLETE_CHOICES
+import es.wokis.domain.locale.RESET_LOCALE_VALUE
 import es.wokis.domain.locale.SetGuildLocaleUseCase
 import es.wokis.exceptions.BotException
 import es.wokis.localization.LocalizationKeys
+import es.wokis.localization.NoLocalizationFoundException
 import es.wokis.services.localization.LocalizationService
+import es.wokis.utils.DISCORD_LOCALE_MAP
+import es.wokis.utils.toGuildId
+import es.wokis.utils.toLocaleCode
 
 private const val ARGUMENT_LOCALE = "locale"
+
+/**
+ * Picks the canonical `en-US` description explicitly: map iteration order must not decide the base
+ * text, and a catalog missing the default is reported instead of publishing another locale.
+ */
+private fun Map<Locale, String>.defaultDescription(key: String): String =
+    this[Locale.ENGLISH_UNITED_STATES] ?: throw NoLocalizationFoundException(key)
 
 class LocaleCommand(
     private val localizationService: LocalizationService,
@@ -29,18 +41,29 @@ class LocaleCommand(
 ) : Command, Autocomplete {
 
     override fun onRegisterCommand(commandBuilder: GlobalMultiApplicationCommandBuilder) {
+        val commandDescriptionLocalizations = localizationService.getLocalizations(
+            LocalizationKeys.LOCALE_COMMAND_DESCRIPTION
+        )
+        val optionDescriptionLocalizations = localizationService.getLocalizations(
+            LocalizationKeys.LOCALE_COMMAND_INPUT_DESCRIPTION
+        )
+
         commandBuilder.apply {
             input(
                 name = CommandName.Locale.commandName,
-                description = localizationService.getLocalizations(LocalizationKeys.LOCALE_COMMAND_DESCRIPTION).values.first()
+                description = commandDescriptionLocalizations.defaultDescription(
+                    LocalizationKeys.LOCALE_COMMAND_DESCRIPTION
+                )
             ) {
-                descriptionLocalizations = localizationService.getLocalizations(LocalizationKeys.LOCALE_COMMAND_DESCRIPTION)
+                this.descriptionLocalizations = commandDescriptionLocalizations
                 defaultMemberPermissions = Permissions(Permission.Administrator)
                 string(
                     name = ARGUMENT_LOCALE,
-                    description = localizationService.getLocalizations(LocalizationKeys.LOCALE_COMMAND_INPUT_DESCRIPTION).values.first()
+                    description = optionDescriptionLocalizations.defaultDescription(
+                        LocalizationKeys.LOCALE_COMMAND_INPUT_DESCRIPTION
+                    )
                 ) {
-                    descriptionLocalizations = localizationService.getLocalizations(LocalizationKeys.LOCALE_COMMAND_INPUT_DESCRIPTION)
+                    this.descriptionLocalizations = optionDescriptionLocalizations
                     required = true
                     autocomplete = true
                 }
@@ -66,7 +89,7 @@ class LocaleCommand(
         }
 
         if (localeInput.equals(RESET_LOCALE_VALUE, ignoreCase = true)) {
-            setGuildLocaleUseCase.removeLocale(guildId)
+            setGuildLocaleUseCase.removeLocale(guildId.toGuildId())
             response.respond {
                 content = localizationService.getString(
                     key = LocalizationKeys.LOCALE_COMMAND_RESET_SUCCESS,
@@ -90,7 +113,7 @@ class LocaleCommand(
             return
         }
 
-        setGuildLocaleUseCase(guildId, selectedLocale)
+        setGuildLocaleUseCase(guildId.toGuildId(), selectedLocale.toLocaleCode())
         response.respond {
             content = localizationService.getStringFormat(
                 key = LocalizationKeys.LOCALE_COMMAND_SUCCESS,
@@ -111,7 +134,7 @@ class LocaleCommand(
                 code.lowercase().contains(input)
             }
         }
-            .take(25)
+            .take(MAX_AUTOCOMPLETE_CHOICES)
             .map { (code, _) ->
                 Choice.StringChoice(
                     name = code.take(100),

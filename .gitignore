@@ -4,6 +4,7 @@ build/
 !**/src/main/**/build/
 !**/src/test/**/build/
 /data/
+/jda-runtime/data/
 
 ### IntelliJ IDEA ###
 /.idea/
@@ -41,3 +42,6 @@ bin/
 /local.properties
 /audio/
 /.memory/
+
+### Runtime logs ###
+/jda-runtime.log
