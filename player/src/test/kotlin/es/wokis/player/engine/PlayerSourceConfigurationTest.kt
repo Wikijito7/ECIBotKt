@@ -2,6 +2,8 @@ package es.wokis.player.engine
 
 import com.github.topi314.lavasrc.spotify.SpotifySourceManager
 import com.github.topi314.lavasrc.ytdlp.YtdlpAudioSourceManager
+import com.sedmelluq.discord.lavaplayer.player.AudioPlayerManager
+import com.sedmelluq.discord.lavaplayer.source.AudioSourceManager
 import dev.lavalink.youtube.YoutubeAudioSourceManager
 import dev.lavalink.youtube.cipher.RemoteCipherManager
 import dev.lavalink.youtube.clients.MusicWithThumbnail
@@ -9,11 +11,13 @@ import dev.lavalink.youtube.clients.Tv
 import dev.lavalink.youtube.clients.TvHtml5SimplyWithThumbnail
 import dev.lavalink.youtube.clients.WebWithThumbnail
 import es.wokis.player.engine.config.DeezerSourceConfig
+import es.wokis.player.engine.config.InvidiousSourceConfig
 import es.wokis.player.engine.config.KokoroSourceConfig
 import es.wokis.player.engine.config.PlayerSourcesConfig
 import es.wokis.player.engine.config.SpotifySourceConfig
 import es.wokis.player.engine.config.TidalSourceConfig
 import es.wokis.player.engine.config.YoutubeSourceConfig
+import es.wokis.player.engine.source.FallbackSourceManager
 import es.wokis.player.engine.source.LavaAudioPlayerManagers
 import es.wokis.player.engine.source.YtdlpFallbackAudioSourceManager
 import org.junit.jupiter.api.Test
@@ -32,7 +36,7 @@ class PlayerSourceConfigurationTest {
     fun `Given the default config When the source graph is built Then local and remote are available without optional providers`() {
         val manager = LavaAudioPlayerManagers.create(PlayerSourcesConfig())
 
-        val sourceNames = manager.sourceManagers.map { it.sourceName }
+        val sourceNames = manager.allSources().map { it.sourceName }
 
         try {
             assertTrue("local" in sourceNames)
@@ -42,6 +46,7 @@ class PlayerSourceConfigurationTest {
             assertFalse("spotify" in sourceNames)
             assertFalse("tidal" in sourceNames)
             assertFalse("kokoro" in sourceNames)
+            assertFalse("invidious" in sourceNames)
         } finally {
             manager.shutdown()
         }
@@ -51,7 +56,7 @@ class PlayerSourceConfigurationTest {
     fun `Given every optional provider enabled When the source graph is built Then each provider is registered`() {
         val manager = LavaAudioPlayerManagers.create(everyProviderSources())
 
-        val sourceNames = manager.sourceManagers.map { it.sourceName }
+        val sourceNames = manager.allSources().map { it.sourceName }
 
         try {
             assertTrue("youtube" in sourceNames)
@@ -59,6 +64,39 @@ class PlayerSourceConfigurationTest {
             assertTrue("spotify" in sourceNames)
             assertTrue("tidal" in sourceNames)
             assertTrue("kokoro" in sourceNames)
+            assertTrue("invidious" in sourceNames)
+        } finally {
+            manager.shutdown()
+        }
+    }
+
+    @Test
+    fun `Given Invidious and YouTube enabled When the graph is built Then YouTube is tried before Invidious`() {
+        val manager = LavaAudioPlayerManagers.create(
+            PlayerSourcesConfig(
+                youtube = YoutubeSourceConfig(enabled = true),
+                invidious = InvidiousSourceConfig(enabled = true, baseUrl = "https://inv.example"),
+            ),
+        )
+
+        try {
+            val coordinator = manager.sourceManagers.filterIsInstance<FallbackSourceManager>().single()
+            assertEquals("youtube", coordinator.delegates[0].sourceName)
+            assertEquals("youtube", coordinator.delegates[1].sourceName)
+            assertEquals("invidious", coordinator.delegates[2].sourceName)
+        } finally {
+            manager.shutdown()
+        }
+    }
+
+    @Test
+    fun `Given Invidious enabled without a base URL When the graph is built Then it is not registered`() {
+        val manager = LavaAudioPlayerManagers.create(
+            PlayerSourcesConfig(invidious = InvidiousSourceConfig(enabled = true)),
+        )
+
+        try {
+            assertFalse("invidious" in manager.allSources().map { it.sourceName })
         } finally {
             manager.shutdown()
         }
@@ -73,7 +111,7 @@ class PlayerSourceConfigurationTest {
 
         try {
             // When
-            val youtube = manager.sourceManagers.filterIsInstance<YoutubeAudioSourceManager>().single()
+            val youtube = manager.allSources().filterIsInstance<YoutubeAudioSourceManager>().single()
 
             // Then
             assertNotNull(youtube.getClient(Tv::class.java))
@@ -100,7 +138,7 @@ class PlayerSourceConfigurationTest {
 
         try {
             // When
-            val youtube = manager.sourceManagers.filterIsInstance<YoutubeAudioSourceManager>().single()
+            val youtube = manager.allSources().filterIsInstance<YoutubeAudioSourceManager>().single()
             val tv = assertNotNull(youtube.getClient(Tv::class.java))
 
             // Then
@@ -122,7 +160,7 @@ class PlayerSourceConfigurationTest {
 
         try {
             // When
-            val sources = manager.sourceManagers
+            val sources = manager.allSources()
             val ytdlp = sources.filterIsInstance<YtdlpAudioSourceManager>().single()
             val youtube = sources.filterIsInstance<YoutubeAudioSourceManager>().single()
 
@@ -152,7 +190,7 @@ class PlayerSourceConfigurationTest {
 
         try {
             // When
-            val ytdlp = manager.sourceManagers.filterIsInstance<YtdlpAudioSourceManager>().single()
+            val ytdlp = manager.allSources().filterIsInstance<YtdlpAudioSourceManager>().single()
 
             // Then
             assertEquals("yt-dlp", ytdlp.path)
@@ -183,7 +221,7 @@ class PlayerSourceConfigurationTest {
 
         try {
             // When
-            val youtube = manager.sourceManagers.filterIsInstance<YoutubeAudioSourceManager>().single()
+            val youtube = manager.allSources().filterIsInstance<YoutubeAudioSourceManager>().single()
 
             // Then
             assertNotNull(youtube.getOauth2Handler())
@@ -216,7 +254,7 @@ class PlayerSourceConfigurationTest {
 
         try {
             // Then
-            val youtube = manager.sourceManagers.filterIsInstance<YoutubeAudioSourceManager>().single()
+            val youtube = manager.allSources().filterIsInstance<YoutubeAudioSourceManager>().single()
             val tv = assertNotNull(youtube.getClient(Tv::class.java))
 
             assertTrue(youtube.clients.first() is Tv)
@@ -242,7 +280,7 @@ class PlayerSourceConfigurationTest {
 
         try {
             // When
-            val youtube = manager.sourceManagers.filterIsInstance<YoutubeAudioSourceManager>().single()
+            val youtube = manager.allSources().filterIsInstance<YoutubeAudioSourceManager>().single()
 
             // Then
             val remoteCipher = assertIs<RemoteCipherManager>(youtube.getRemoteCipherManager())
@@ -264,7 +302,7 @@ class PlayerSourceConfigurationTest {
 
         try {
             // When
-            val sources = manager.sourceManagers
+            val sources = manager.allSources()
 
             // Then
             assertTrue(sources.none { it is YtdlpAudioSourceManager })
@@ -290,7 +328,7 @@ class PlayerSourceConfigurationTest {
 
         try {
             // When
-            val spotify = manager.sourceManagers.filterIsInstance<SpotifySourceManager>().single()
+            val spotify = manager.allSources().filterIsInstance<SpotifySourceManager>().single()
 
             // Then
             assertTrue(spotify.prefersPartnerApi())
@@ -310,7 +348,7 @@ class PlayerSourceConfigurationTest {
 
         try {
             // When
-            val spotify = manager.sourceManagers.filterIsInstance<SpotifySourceManager>().single()
+            val spotify = manager.allSources().filterIsInstance<SpotifySourceManager>().single()
 
             // Then
             assertFalse(spotify.prefersPartnerApi())
@@ -365,7 +403,7 @@ class PlayerSourceConfigurationTest {
 
         try {
             // When
-            val youtube = manager.sourceManagers.filterIsInstance<YoutubeAudioSourceManager>().single()
+            val youtube = manager.allSources().filterIsInstance<YoutubeAudioSourceManager>().single()
 
             // Then
             assertNotNull(youtube.getOauth2Handler())
@@ -375,12 +413,21 @@ class PlayerSourceConfigurationTest {
         }
     }
 
+    /** Unwraps the coordinator so provider-level assertions keep working in either configuration. */
+    private fun AudioPlayerManager.allSources(): List<AudioSourceManager> = sourceManagers.flatMap { source ->
+        when (source) {
+            is FallbackSourceManager -> source.delegates
+            else -> listOf(source)
+        }
+    }
+
     private fun everyProviderSources(): PlayerSourcesConfig = PlayerSourcesConfig(
         youtube = YoutubeSourceConfig(enabled = true),
         deezer = DeezerSourceConfig(enabled = true, masterDecryptionKey = "key", arlToken = "token"),
         spotify = SpotifySourceConfig(enabled = true, clientId = "id", clientSecret = "secret"),
         tidal = TidalSourceConfig(enabled = true, countryCode = "ES", token = "token"),
         kokoro = KokoroSourceConfig(baseUrl = "http://localhost:8880"),
+        invidious = InvidiousSourceConfig(enabled = true, baseUrl = "https://inv.example"),
     )
 
     /**

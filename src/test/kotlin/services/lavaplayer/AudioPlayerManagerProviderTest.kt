@@ -36,6 +36,10 @@ class AudioPlayerManagerProviderTest {
         every { configService.config.kokoro.defaultVoice } returns ""
         every { configService.config.kokoro.defaultSpeed } returns 1.0f
         every { configService.config.kokoro.defaultLangCode } returns ""
+        every { configService.config.invidious.enabled } returns false
+        every { configService.config.invidious.baseUrl } returns ""
+        every { configService.config.invidious.token } returns ""
+        every { configService.config.invidious.useInvidiousProxy } returns true
 
         // When
         val actual = audioPlayerManagerProvider.createPlayerEngine()

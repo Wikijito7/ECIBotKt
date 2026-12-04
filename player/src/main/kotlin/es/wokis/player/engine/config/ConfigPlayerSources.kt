@@ -34,4 +34,10 @@ fun Config.toPlayerSourcesConfig(): PlayerSourcesConfig = PlayerSourcesConfig(
         defaultSpeed = kokoro.defaultSpeed,
         defaultLangCode = kokoro.defaultLangCode,
     ),
+    invidious = InvidiousSourceConfig(
+        enabled = invidious.enabled,
+        baseUrl = invidious.baseUrl,
+        token = invidious.token,
+        useInvidiousProxy = invidious.useInvidiousProxy,
+    ),
 )

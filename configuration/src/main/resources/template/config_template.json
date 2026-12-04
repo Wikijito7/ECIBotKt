@@ -42,5 +42,11 @@
     "default_voice": "",
     "default_speed": 1.0,
     "default_lang_code": ""
+  },
+  "invidious": {
+    "enabled": false,
+    "base_url": "",
+    "token": "",
+    "use_invidious_proxy": true
   }
 }

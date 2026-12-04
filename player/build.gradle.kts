@@ -1,5 +1,6 @@
 plugins {
     alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.plugin.serialization)
     alias(libs.plugins.detekt)
     jacoco
 }
@@ -21,6 +22,7 @@ dependencies {
     implementation(libs.lavaplayer)
     implementation(libs.lavaplayer.youtube)
     implementation(libs.lavaplayer.lavasrc)
+    implementation(libs.kotlinx.serialization)
     implementation(libs.slf4j.api)
 
     testImplementation(libs.kotlin.test)

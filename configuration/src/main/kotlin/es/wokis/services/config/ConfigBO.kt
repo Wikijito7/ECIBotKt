@@ -28,6 +28,8 @@ data class Config(
     val tidal: TidalConfig,
     @SerialName("kokoro")
     val kokoro: KokoroConfig,
+    @SerialName("invidious")
+    val invidious: InvidiousConfig = InvidiousConfig(),
     /** Staging log target for the JDA runtime; blank disables the file tee. */
     @SerialName("log_file")
     val logFile: String = "./data/logs/jda-runtime.log",
@@ -36,7 +38,8 @@ data class Config(
         "Config(debug=$debug, databaseEnabled=${database.enabled}, youtubeEnabled=${youtube.enabled}, " +
             "huggingChatEnabled=${huggingChat.enabled}, deezerEnabled=${deezer.enabled}, " +
             "spotifyEnabled=${spotify.enabled}, tidalEnabled=${tidal.enabled}, " +
-            "kokoroBaseUrlSet=${kokoro.baseUrl.isNotEmpty()}, logFileSet=${logFile.isNotBlank()})"
+            "kokoroBaseUrlSet=${kokoro.baseUrl.isNotEmpty()}, invidiousEnabled=${invidious.enabled}, " +
+            "logFileSet=${logFile.isNotBlank()})"
 }
 
 @Serializable
@@ -154,4 +157,25 @@ data class KokoroConfig(
         /** `default_speed` is required, so `0` is the only value that can mean "not configured". */
         private const val UNSET_SPEED = 0f
     }
+}
+
+/**
+ * Invidious proxy settings for YouTube playback. Every field defaults so an existing
+ * `config.json` keeps decoding; [token] is never rendered by [toString].
+ */
+@Serializable
+data class InvidiousConfig(
+    @SerialName("enabled")
+    val enabled: Boolean = false,
+    @SerialName("base_url")
+    val baseUrl: String = "",
+    @SerialName("token")
+    val token: String = "",
+    /** Ask the instance to proxy media streams instead of returning direct googlevideo URLs. */
+    @SerialName("use_invidious_proxy")
+    val useInvidiousProxy: Boolean = true,
+) {
+    override fun toString(): String =
+        "InvidiousConfig(enabled=$enabled, baseUrlSet=${baseUrl.isNotEmpty()}, " +
+            "tokenSet=${token.isNotEmpty()}, useInvidiousProxy=$useInvidiousProxy)"
 }

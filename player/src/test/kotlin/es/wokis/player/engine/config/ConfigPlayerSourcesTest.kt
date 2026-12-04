@@ -4,13 +4,16 @@ import es.wokis.services.config.Config
 import es.wokis.services.config.DatabaseConfig
 import es.wokis.services.config.DeezerConfig
 import es.wokis.services.config.HuggingChatConfig
+import es.wokis.services.config.InvidiousConfig
 import es.wokis.services.config.KokoroConfig
 import es.wokis.services.config.SpotifyConfig
 import es.wokis.services.config.TidalConfig
 import es.wokis.services.config.YouTubeConfig
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class ConfigPlayerSourcesTest {
 
@@ -51,6 +54,12 @@ class ConfigPlayerSourcesTest {
                 defaultSpeed = 1.25f,
                 defaultLangCode = "en-US",
             ),
+            invidious = InvidiousConfig(
+                enabled = true,
+                baseUrl = "https://inv.example",
+                token = "iv-token",
+                useInvidiousProxy = false,
+            ),
         )
 
         val sources = config.toPlayerSourcesConfig()
@@ -77,6 +86,7 @@ class ConfigPlayerSourcesTest {
             spotify = SpotifyConfig(enabled = false, clientId = "", clientSecret = "", customEndpoint = ""),
             tidal = TidalConfig(enabled = false, countryCode = "ES", token = ""),
             kokoro = KokoroConfig(baseUrl = "", defaultVoice = "", defaultSpeed = 1.0f, defaultLangCode = ""),
+            invidious = InvidiousConfig(enabled = false, baseUrl = "", token = ""),
         )
 
         val sources = config.toPlayerSourcesConfig()
@@ -95,6 +105,10 @@ class ConfigPlayerSourcesTest {
         assertEquals("", sources.kokoro.baseUrl)
         assertEquals("", sources.kokoro.defaultVoice)
         assertEquals("", sources.kokoro.defaultLangCode)
+        assertFalse(sources.invidious.enabled)
+        assertEquals("", sources.invidious.baseUrl)
+        assertEquals("", sources.invidious.token)
+        assertTrue(sources.invidious.useInvidiousProxy)
     }
 
     private fun everyProviderSources(): PlayerSourcesConfig = PlayerSourcesConfig(
@@ -127,6 +141,12 @@ class ConfigPlayerSourcesTest {
             defaultVoice = "af_bella",
             defaultSpeed = 1.25f,
             defaultLangCode = "en-US",
+        ),
+        invidious = InvidiousSourceConfig(
+            enabled = true,
+            baseUrl = "https://inv.example",
+            token = "iv-token",
+            useInvidiousProxy = false,
         ),
     )
 }
