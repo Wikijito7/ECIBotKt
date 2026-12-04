@@ -66,6 +66,7 @@ internal class JdaPlayerRuntime(
                 engine = engineFor(guild),
                 scope = scope,
                 serialDispatcher = serialDispatcherFactory(),
+                guildId = guild.idLong,
             )
         }
     }
@@ -107,18 +108,20 @@ internal class JdaPlayerRuntime(
     }
 
     /**
-     * Kord parity for the bot's own `VoiceStateUpdateEvent`: leaving voice (or being moved out of
-     * the channel) stops the engine, which clears the track and queue and publishes `Stopped`, so
-     * the coordinator refreshes the player embed. Failures stay scoped to this guild.
+     * Kord parity for the bot's own `VoiceStateUpdateEvent`: an external leave (or being moved out
+     * of the channel) stops the engine, which clears the track and queue and publishes `Stopped`, so
+     * the coordinator refreshes the player embed. A leave this adapter requested (explicit
+     * disconnect, reconnect close) or is still closing keeps the engine and its queue. Failures stay
+     * scoped to this guild.
      */
     fun handleSelfVoiceDisconnected(guild: Guild) {
         val guildId = guild.idLong
         val engine = engines[guildId] ?: return
         val adapter = adapters[guildId]
-        // Kord parity: an explicit reconnect leaves voice on purpose; it must not stop the engine.
-        if (adapter?.isReconnecting == true) return
-        // Our own close already stopped the engine; stopping again here would wipe a fresh /play.
+        // Our own close, including a reconnect's old session, must not stop the engine: that would
+        // wipe the queue and tear down the session the reconnect just reopened.
         if (adapter?.consumeExpectedSelfLeave() == true) return
+        LOG.info("External voice leave in guild {}; stopping the player and closing the session", guildId)
         scope.launch {
             try {
                 engine.stop()
