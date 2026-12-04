@@ -12,6 +12,7 @@ import es.wokis.player.PlayerMessagePermanentFailure
 import es.wokis.player.engine.event.PlayerEvent
 import es.wokis.player.engine.model.PlayerSnapshot
 import es.wokis.player.engine.model.PlayerTrack
+import io.mockk.coEvery
 import io.mockk.coVerify
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -104,9 +105,9 @@ class PlayerMessageCoordinatorResilienceTest {
             )
             assertEquals(
                 listOf(
-                    "Added Artist - One to the queue",
-                    "Added Artist - Two to the queue",
-                    "Added Artist - Three to the queue",
+                    english(PlayerMessageKeys.ADDED_TRACK_TO_QUEUE, "Artist - One"),
+                    english(PlayerMessageKeys.ADDED_TRACK_TO_QUEUE, "Artist - Two"),
+                    english(PlayerMessageKeys.ADDED_TRACK_TO_QUEUE, "Artist - Three"),
                 ),
                 fixture.sentTexts.takeLast(3),
                 "the announcements must not be merged or reordered",
@@ -216,7 +217,7 @@ class PlayerMessageCoordinatorResilienceTest {
             fixture.emit(PlayerEvent.NoMatches("after the channel vanished"))
             advanceUntilIdle()
             assertEquals(
-                announcements + listOf("No matches found for after the channel vanished"),
+                announcements + listOf(english(PlayerMessageKeys.NO_MATCHES, "after the channel vanished")),
                 fixture.sentTexts,
             )
 
@@ -252,7 +253,7 @@ class PlayerMessageCoordinatorResilienceTest {
             fixture.viewCreationFailure = null
             fixture.emit(PlayerEvent.NoMatches("chat survives"))
             runCurrent()
-            assertEquals(listOf("No matches found for chat survives"), fixture.sentTexts)
+            assertEquals(listOf(english(PlayerMessageKeys.NO_MATCHES, "chat survives")), fixture.sentTexts)
 
             // The retired collector parks the next signal and renders nothing during the delay.
             fixture.snapshotValue = PlayerSnapshot(current = track(title = "Parked"), hasActiveTrack = true)
@@ -324,9 +325,9 @@ class PlayerMessageCoordinatorResilienceTest {
 
             assertEquals(
                 listOf(
-                    "No matches found for chat 0",
-                    "No matches found for chat 1",
-                    "No matches found for chat 2",
+                    english(PlayerMessageKeys.NO_MATCHES, "chat 0"),
+                    english(PlayerMessageKeys.NO_MATCHES, "chat 1"),
+                    english(PlayerMessageKeys.NO_MATCHES, "chat 2"),
                 ),
                 fixture.sentTexts,
                 "chat must keep flowing while the embed collector keeps failing",
@@ -389,7 +390,10 @@ class PlayerMessageCoordinatorResilienceTest {
             fixture.emit(PlayerEvent.TrackStarted(track()))
             advanceUntilIdle()
 
-            assertEquals("🎶 Playing Artist - Song in General", fixture.sentTexts.single())
+            assertEquals(
+                english(PlayerMessageKeys.NOW_PLAYING, "Artist - Song", "General"),
+                fixture.sentTexts.single(),
+            )
             coVerify(exactly = 1) { fixture.voiceTargets.channelName(ChannelId(VOICE_CHANNEL_ID.toULong())) }
         }
 
@@ -404,6 +408,28 @@ class PlayerMessageCoordinatorResilienceTest {
             advanceUntilIdle()
 
             assertEquals(listOf(english(PlayerMessageKeys.PLAYER_VOICE_SESSION_REFUSED)), fixture.sentTexts)
+        }
+
+    @Test
+    fun `Given a refused content connect with a live track Then stop the engine once and announce the refusal once`() =
+        resilienceTest { fixture ->
+            // Given: a content load whose voice session is refused while a track is already live.
+            fixture.snapshotValue = PlayerSnapshot(current = track(), hasActiveTrack = true)
+            fixture.playback.value = PlayerPlaybackState(revision = 1, activeTrack = true)
+            fixture.eventsPort.connectResult = false
+            coEvery { fixture.engine.stop() } returns true
+            fixture.recordCommand()
+
+            // When: the content command loads and then tries to join voice.
+            fixture.coordinator.loadAndConnect(fixture.target) {}
+            advanceUntilIdle()
+
+            // Then: the ghost track rolls back exactly once and the refusal is announced exactly once.
+            coVerify(exactly = 1) { fixture.engine.stop() }
+            assertEquals(
+                listOf(english(PlayerMessageKeys.PLAYER_VOICE_SESSION_REFUSED)),
+                fixture.sentTexts,
+            )
         }
 
     @Test

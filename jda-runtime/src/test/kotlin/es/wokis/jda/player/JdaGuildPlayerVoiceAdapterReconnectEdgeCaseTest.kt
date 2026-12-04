@@ -1,6 +1,7 @@
 package es.wokis.jda.player
 
 import es.wokis.jda.voice.JdaAudioSendHandler
+import io.mockk.clearMocks
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.verify
@@ -180,6 +181,10 @@ internal class JdaGuildPlayerVoiceAdapterReconnectEdgeCaseTest : PlayerVoiceAdap
         }
         fixture.adapter.connect(fixture.channel)
         val oldHandler = requireNotNull(fixture.installedHandler) as JdaAudioSendHandler
+        // The connect phase also probes isConnected and may clean a pre-existing session; reset both
+        // so the recorded calls and poll sequence model the reconnect only.
+        isConnectedReads = 0
+        clearMocks(fixture.audioManager, answers = false)
 
         // When: reconnect runs without a test seam, exercising the default awaitAudioDisconnect.
         val result = fixture.adapter.reconnect(fixture.channel)
