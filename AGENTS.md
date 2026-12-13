@@ -77,5 +77,5 @@ Authoritative project knowledge lives in this file, `.agents/skills/` and the co
 ## Migration context
 
 The Kord → JDA migration history, phase gates and adapter-boundary decisions are recorded in
-`docs/migrations/kord-to-jda.md`. The skills in `.agents/skills/` are the consolidated successor of
-the topic guides in `.github/instructions/`; when the two disagree, the skills and the code win.
+`docs/migrations/kord-to-jda.md`. The skills in `.agents/skills/` and the code are the
+authoritative sources for how this project works; when they disagree, the code wins.
