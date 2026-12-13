@@ -5,8 +5,14 @@ enum class ScanMode {
     PHASE_6,
 }
 
+/**
+ * The modules that own production Kotlin sources.
+ *
+ * The root project no longer owns a production source set after the Kord runtime removal, so
+ * there is deliberately no `ROOT` entry: a root source tree cannot be classified, and the
+ * scanner fails closed on it instead of granting it a legacy exception.
+ */
 enum class SourceModule(val label: String) {
-    ROOT("root"),
     CORE("core"),
     CONFIGURATION("configuration"),
     LOCALE_PERSISTENCE("locale-persistence"),
@@ -19,6 +25,10 @@ enum class VendorFamily(
     val prefixSegments: List<String>,
     val displayPrefix: String,
 ) {
+    /**
+     * Detection only. The Kord runtime is gone, so no module may import it and the matrix denies
+     * this family everywhere; keeping it here means a reintroduced Kord import fails the scan.
+     */
     KORD(listOf("dev", "kord"), "dev.kord."),
     JDA(listOf("net", "dv8tion"), "net.dv8tion."),
     JDA_KTX(listOf("dev", "minn", "jda", "ktx"), "dev.minn.jda.ktx."),
@@ -32,10 +42,14 @@ data class ImportPolicyDecision(
 )
 
 /**
- * Phase 2 / Phase 6 vendor-import matrix.
+ * Vendor-import matrix.
  *
- * Matching is segment-based and package-boundary-based. A package name alone
- * never authorizes root imports.
+ * Phase 2 and Phase 6 now share the same matrix: the legacy root Kord exception was retired
+ * together with the Kord runtime, so every module except the declared JDA adapter packages denies
+ * every vendor. [ScanMode] is kept for reporting so a violation states which phase produced it.
+ *
+ * Matching is segment-based and package-boundary-based. A package name alone never authorizes
+ * root imports.
  */
 class ImportBoundaryPolicy(private val mode: ScanMode) {
 
@@ -64,40 +78,24 @@ class ImportBoundaryPolicy(private val mode: ScanMode) {
         )
     }
 
-    fun isAllowed(module: SourceModule, vendor: VendorFamily, packageName: String?): Boolean = when (mode) {
-        ScanMode.PHASE_2 -> when (module) {
-            SourceModule.ROOT -> vendor == VendorFamily.KORD
+    fun isAllowed(module: SourceModule, vendor: VendorFamily, packageName: String?): Boolean = when (module) {
+        // The single remaining allowance: JDA-family vendors inside a declared adapter package.
+        // Kord stays denied here too, so a reintroduced Kord import fails everywhere.
+        SourceModule.JDA_RUNTIME -> vendor != VendorFamily.KORD && isJdaAdapterPackage(packageName)
 
-            SourceModule.CORE,
-            SourceModule.CONFIGURATION,
-            SourceModule.LOCALE_PERSISTENCE,
-            SourceModule.PLAYER,
-            SourceModule.COMMANDS,
-            -> false
-
-            SourceModule.JDA_RUNTIME -> vendor != VendorFamily.KORD && isJdaAdapterPackage(packageName)
-        }
-
-        ScanMode.PHASE_6 -> when (module) {
-            SourceModule.ROOT,
-            SourceModule.CORE,
-            SourceModule.CONFIGURATION,
-            SourceModule.LOCALE_PERSISTENCE,
-            SourceModule.PLAYER,
-            SourceModule.COMMANDS,
-            -> false
-
-            SourceModule.JDA_RUNTIME -> vendor != VendorFamily.KORD && isJdaAdapterPackage(packageName)
-        }
+        SourceModule.CORE,
+        SourceModule.CONFIGURATION,
+        SourceModule.LOCALE_PERSISTENCE,
+        SourceModule.PLAYER,
+        SourceModule.COMMANDS,
+        -> false
     }
 
     private fun allowedReason(module: SourceModule, packageName: String?): String =
         when (module) {
-            SourceModule.ROOT -> "Root Kord imports are grandfathered legacy in Phase 2"
-
             SourceModule.JDA_RUNTIME -> "Vendor import allowed by the declared JDA adapter package '$packageName'"
 
-            // Gateway-free modules deny every vendor in both modes, so this arm is unreachable.
+            // Gateway-free modules deny every vendor in every mode, so this arm is unreachable.
             // It stays only to keep the enum exhaustive, and fails loudly if the matrix regresses.
             SourceModule.CORE,
             SourceModule.CONFIGURATION,
@@ -109,8 +107,6 @@ class ImportBoundaryPolicy(private val mode: ScanMode) {
 
     private fun denialReason(module: SourceModule, vendor: VendorFamily, packageName: String?): String =
         when (module) {
-            SourceModule.ROOT -> "The root project may not import ${vendor.displayPrefix} in mode $mode"
-
             SourceModule.CONFIGURATION ->
                 "The framework-independent :configuration module may not import ${vendor.displayPrefix} in mode $mode"
 

@@ -99,7 +99,7 @@ class SourceTreeScannerTest {
     ) {
         writeKotlinFile(tempDir, "known/src/main/kotlin/Known.kt", "package known\n")
         writeKotlinFile(tempDir, "unknown/src/main/kotlin/Unknown.kt", "package unknown\n")
-        val knownRoot = SourceRootRule("known/src/main/kotlin", SourceModule.ROOT)
+        val knownRoot = SourceRootRule("known/src/main/kotlin", SourceModule.CORE)
 
         val before = SourceTreeScanner(
             repositoryRoot = tempDir,
@@ -144,7 +144,7 @@ class SourceTreeScannerTest {
         Files.writeString(tempDir.resolve("build.gradle.kts"), "plugins {}\n")
         val config = ImportBoundaryConfig(
             mode = ScanMode.PHASE_2,
-            roots = listOf(SourceRootRule("app/src/main/kotlin", SourceModule.ROOT)),
+            roots = listOf(SourceRootRule("app/src/main/kotlin", SourceModule.CORE)),
         )
 
         val report = SourceTreeScanner(tempDir, config).scan()
@@ -160,7 +160,7 @@ class SourceTreeScannerTest {
     ) {
         writeKotlinFile(
             tempDir,
-            "src/main/kotlin/example/build/Hidden.kt",
+            "app/src/main/kotlin/example/build/Hidden.kt",
             "package example.build\nimport net.dv8tion.jda.api.JDA\n",
         )
         writeKotlinFile(
@@ -168,9 +168,10 @@ class SourceTreeScannerTest {
             "build/classes/generated/Generated.kt",
             "package generated\nimport net.dv8tion.jda.api.JDA\n",
         )
+        Files.writeString(tempDir.resolve("build.gradle.kts"), "plugins {}\n")
         val config = ImportBoundaryConfig(
             mode = ScanMode.PHASE_2,
-            roots = listOf(SourceRootRule("src/main/kotlin", SourceModule.ROOT)),
+            roots = listOf(SourceRootRule("app/src/main/kotlin", SourceModule.CORE)),
         )
 
         val report = SourceTreeScanner(tempDir, config).scan()
@@ -178,7 +179,7 @@ class SourceTreeScannerTest {
         assertTrue(report.completenessProblems.isEmpty(), report.failureSummary())
         assertEquals(1, report.scannedSourceFiles)
         assertEquals(1, report.violations.size)
-        assertEquals("src/main/kotlin/example/build/Hidden.kt", report.violations.single().file)
+        assertEquals("app/src/main/kotlin/example/build/Hidden.kt", report.violations.single().file)
         assertEquals(VendorFamily.JDA, report.violations.single().vendor)
     }
 
@@ -198,7 +199,7 @@ class SourceTreeScannerTest {
         )
         val unconfigured = ImportBoundaryConfig(
             mode = ScanMode.PHASE_2,
-            roots = listOf(SourceRootRule("app/src/main/kotlin", SourceModule.ROOT)),
+            roots = listOf(SourceRootRule("app/src/main/kotlin", SourceModule.CORE)),
         )
 
         val before = SourceTreeScanner(tempDir, unconfigured).scan()
@@ -212,8 +213,8 @@ class SourceTreeScannerTest {
         val configured = ImportBoundaryConfig(
             mode = ScanMode.PHASE_2,
             roots = listOf(
-                SourceRootRule("app/src/main/kotlin", SourceModule.ROOT),
-                SourceRootRule("app/src/kotlin", SourceModule.ROOT),
+                SourceRootRule("app/src/main/kotlin", SourceModule.CORE),
+                SourceRootRule("app/src/kotlin", SourceModule.CORE),
             ),
         )
         val after = SourceTreeScanner(tempDir, configured).scan()
@@ -239,7 +240,7 @@ class SourceTreeScannerTest {
         )
         val config = ImportBoundaryConfig(
             mode = ScanMode.PHASE_2,
-            roots = listOf(SourceRootRule("app/kotlin", SourceModule.ROOT)),
+            roots = listOf(SourceRootRule("app/kotlin", SourceModule.CORE)),
         )
 
         val report = SourceTreeScanner(tempDir, config).scan()
@@ -279,12 +280,12 @@ class SourceTreeScannerTest {
     ) {
         writeKotlinFile(
             tempDir,
-            "src/main/kotlin/Semicolon.kt",
+            "app/src/main/kotlin/Semicolon.kt",
             "package demo\nimport ok.Type; import net.dv8tion.jda.api.JDA\n",
         )
         val config = ImportBoundaryConfig(
             mode = ScanMode.PHASE_2,
-            roots = listOf(SourceRootRule("src/main/kotlin", SourceModule.ROOT)),
+            roots = listOf(SourceRootRule("app/src/main/kotlin", SourceModule.CORE)),
         )
 
         val report = SourceTreeScanner(tempDir, config).scan()
@@ -293,7 +294,7 @@ class SourceTreeScannerTest {
         assertEquals(1, report.scannedSourceFiles)
         assertEquals(1, report.violations.size)
         val violation = report.violations.single()
-        assertEquals("src/main/kotlin/Semicolon.kt", violation.file)
+        assertEquals("app/src/main/kotlin/Semicolon.kt", violation.file)
         assertEquals("net.dv8tion.jda.api.JDA", violation.importStatement)
         assertEquals(2, violation.line)
         assertEquals(VendorFamily.JDA, violation.vendor)
@@ -355,7 +356,7 @@ class SourceTreeScannerTest {
         )
         val baseConfig = ImportBoundaryConfig(
             mode = ScanMode.PHASE_2,
-            roots = listOf(SourceRootRule("app/src/main/kotlin", SourceModule.ROOT)),
+            roots = listOf(SourceRootRule("app/src/main/kotlin", SourceModule.CORE)),
         )
 
         val before = SourceTreeScanner(tempDir, baseConfig).scan()
@@ -395,7 +396,7 @@ class SourceTreeScannerTest {
         Files.writeString(tempDir.resolve("app/build.gradle.kts"), "plugins {}\n")
         val config = ImportBoundaryConfig(
             mode = ScanMode.PHASE_2,
-            roots = listOf(SourceRootRule("app/src/main/kotlin", SourceModule.ROOT)),
+            roots = listOf(SourceRootRule("app/src/main/kotlin", SourceModule.CORE)),
         )
 
         val report = SourceTreeScanner(tempDir, config).scan()
@@ -410,17 +411,17 @@ class SourceTreeScannerTest {
     fun `Given an overlapping scanned and excluded root When scanned Then the configuration fails closed`(
         @TempDir tempDir: Path
     ) {
-        writeKotlinFile(tempDir, "src/main/kotlin/Overlap.kt", "package overlap\n")
+        writeKotlinFile(tempDir, "app/src/main/kotlin/Overlap.kt", "package overlap\n")
         val overlappingExclusions = listOf(
-            "src/main/kotlin",
-            "src/main/kotlin/generated",
-            "src",
+            "app/src/main/kotlin",
+            "app/src/main/kotlin/generated",
+            "app",
         )
 
         overlappingExclusions.forEach { excludedRoot ->
             val config = ImportBoundaryConfig(
                 mode = ScanMode.PHASE_2,
-                roots = listOf(SourceRootRule("src/main/kotlin", SourceModule.ROOT)),
+                roots = listOf(SourceRootRule("app/src/main/kotlin", SourceModule.CORE)),
                 excludedRoots = listOf(excludedRoot),
             )
 
@@ -451,7 +452,7 @@ class SourceTreeScannerTest {
             overlappingOutputRoots.forEach { outputRoot ->
                 val config = ImportBoundaryConfig(
                     mode = mode,
-                    roots = listOf(SourceRootRule("app/kotlin", SourceModule.ROOT)),
+                    roots = listOf(SourceRootRule("app/kotlin", SourceModule.CORE)),
                     excludedOutputRoots = listOf(outputRoot),
                 )
 
