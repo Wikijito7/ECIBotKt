@@ -1,7 +1,6 @@
 [versions]
 detekt = "1.23.8"
 jacoco = "0.8.12"
-kord = "feature-dave-support-SNAPSHOT"
 kotlin = "2.3.10"
 ktor = "3.1.3"
 mockk = "1.14.2"
@@ -9,9 +8,6 @@ slf4j = "2.0.17"
 sonarqube = "6.0.1.5171"
 kotlin-coroutines-test = "1.10.1"
 koin = "4.0.2"
-# TODO: Remove when Kord merges voice encryption to main (transitive deps from local JARs)
-kord-cache = "0.5.4"
-kotlinx-datetime = "0.6.1"
 serialization = "1.8.1"
 lavaplayer = "2.2.7"
 lavaplayer-youtube = "1.18.2"
@@ -34,17 +30,6 @@ ktor-client-serialization-kotlin-json = { module = "io.ktor:ktor-serialization-k
 ktor-client-client-resources = { module = "io.ktor:ktor-client-resources", version.ref = "ktor" }
 ktor-client-client-auth = { module = "io.ktor:ktor-client-auth", version.ref = "ktor" }
 ktor-client-mock = { module = "io.ktor:ktor-client-mock", version.ref = "ktor" }
-# Kord - from local JARs in libs/ until DAVE support is merged to main (kord#1063)
-# kord-core = { module = "dev.kord:kord-core", version.ref = "kord" }
-# kord-core-voice = { module = "dev.kord:kord-core-voice", version.ref = "kord"}
-# kord-voice = { module = "dev.kord:kord-voice", version.ref = "kord" }
-# kord-common = { module = "dev.kord:kord-common", version.ref = "kord" }
-# kord-rest = { module = "dev.kord:kord-rest", version.ref = "kord" }
-# kord-gateway = { module = "dev.kord:kord-gateway", version.ref = "kord" }
-# TODO: Remove when Kord merges voice encryption to main (transitive deps from local JARs)
-kord-cache = { module = "dev.kord.cache:cache-api", version.ref = "kord-cache" }
-kord-cache-map = { module = "dev.kord.cache:cache-map", version.ref = "kord-cache" }
-kotlinx-datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.ref = "kotlinx-datetime" }
 lavaplayer = { module = "dev.arbjerg:lavaplayer", version.ref = "lavaplayer" }
 lavaplayer-youtube = { module = "dev.lavalink.youtube:v2", version.ref = "lavaplayer-youtube"}
 lavaplayer-lavasrc = { module = "com.github.topi314.lavasrc:lavasrc", version.ref = "lavaplayer-lavasrc" }

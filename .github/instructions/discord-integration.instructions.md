@@ -197,7 +197,7 @@ class CommandHandlerServiceTest {
 
 **8. Create Command Tests**
 
-Create comprehensive tests in `src/test/kotlin/commands/<command>/`:
+Create comprehensive tests in `commands/src/test/kotlin/es/wokis/commands/<command>/`:
 
 ```kotlin
 class SoundCommandTest {

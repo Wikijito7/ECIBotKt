@@ -2,13 +2,13 @@
 
 ## Overview
 
-ECIBotKt supports multiple languages (English and Spanish) using a YAML-based localization system with auto-generated Kotlin keys.
+ECIBotKt supports multiple languages (English and Spanish) using a YAML catalog in `:core` plus typed key objects.
 
 ## How It Works
 
 ### 1. YAML Files
 
-Language files located in `src/main/resources/lang/`:
+Language files located in `core/src/main/resources/lang/`:
 
 ```
 lang/
@@ -27,21 +27,24 @@ queue_embed_title: Sound queue
 queue_embed_footer: Page %d of %d
 ```
 
-### 3. Auto-Generated Keys
+### 3. Typed Key Objects
 
-Run Gradle task to generate Kotlin constants:
+Key constants live next to the catalog in `:core`, one object per area:
 
-```bash
-./gradlew generateLangClass
+```
+core/src/main/kotlin/es/wokis/localization/
+├── CommandMessageKeys.kt
+├── LocaleMessageKeys.kt
+├── PlayerMessageKeys.kt
+├── RadioMessageKeys.kt
+└── RadioPaginationMessageKeys.kt
 ```
 
-This creates `LocalizationKeys.kt`:
+Add a `const val` to the matching object when you introduce a key:
 
 ```kotlin
-object LocalizationKeys {
-    const val PLAY_COMMAND_DESCRIPTION = "play_command_description"
-    const val NOW_PLAYING = "now_playing"
-    const val QUEUE_EMBED_TITLE = "queue_embed_title"
+object PlayerMessageKeys {
+    const val MY_NEW_KEY = "my_new_key"
     const val QUEUE_EMBED_FOOTER = "queue_embed_footer"
 }
 ```
@@ -60,63 +63,67 @@ my_new_key: This is the English text
 my_new_key: Este es el texto en español
 ```
 
-### Step 2: Generate Keys
+### Step 2: Add the Key Constant
 
-```bash
-./gradlew generateLangClass
+Add the constant to the matching object in `core/src/main/kotlin/es/wokis/localization/`:
+
+```kotlin
+object PlayerMessageKeys {
+    const val MY_NEW_KEY = "my_new_key"
+}
 ```
 
 ### Step 3: Use in Code
 
 ```kotlin
-import es.wokis.localization.LocalizationKeys
+import es.wokis.localization.PlayerMessageKeys
 
-// Simple string
+// Simple string; the adapter supplies the guild identity and default locale
 val text = localizationService.getString(
-    key = LocalizationKeys.MY_NEW_KEY,
-    locale = interaction.guildLocale.orDefaultLocale()
+    key = PlayerMessageKeys.PLAYER_TITLE,
+    guildId = guildId,
+    guildDefaultLocale = guildDefaultLocale,
 )
 
 // Formatted string with arguments
 val formatted = localizationService.getStringFormat(
-    key = LocalizationKeys.QUEUE_EMBED_FOOTER,
-    locale = locale,
-    arguments = arrayOf(currentPage, totalPages)
+    PlayerMessageKeys.QUEUE_EMBED_FOOTER,
+    guildId,
+    guildDefaultLocale,
+    currentPage,
+    totalPages,
 )
 ```
 
 ### Step 4: Localize Command Descriptions
 
 ```kotlin
-builder.subCommand(
-    CommandName.Play.commandName,
-    localizationService.getString(LocalizationKeys.PLAY_COMMAND_DESCRIPTION)
-) {
-    descriptionLocalizations = localizationService.getLocalizations(
-        LocalizationKeys.PLAY_COMMAND_DESCRIPTION
-    )
-}
+val description = localizationService.getString(
+    PlayerMessageKeys.PLAY_COMMAND_DESCRIPTION,
+    guildId,
+    guildDefaultLocale,
+)
+descriptionLocalizations = localizationService.getLocalizations(
+    PlayerMessageKeys.PLAY_COMMAND_DESCRIPTION
+)
 ```
 
 ## LocalizationService
+
+Gateway-neutral service in `:core` (`es.wokis.localization.GuildLocalizationService`).
 
 ### Methods
 
 | Method | Use For |
 |--------|---------|
-| `getString(key, locale)` | Simple text without formatting |
-| `getStringFormat(key, locale, arguments)` | Text with placeholders (%s, %d) |
+| `getString(key, guildId, guildDefaultLocale)` | Simple text without formatting |
+| `getStringFormat(key, guildId, guildDefaultLocale, vararg arguments)` | Text with placeholders (%s, %d) |
 | `getLocalizations(key)` | All language variants for Discord |
 
-### Default Locale
+### Locale Resolution
 
-Use extension function for fallback:
-
-```kotlin
-import es.wokis.utils.orDefaultLocale
-
-val locale = interaction.guildLocale.orDefaultLocale()
-```
+A guild's persisted locale wins, then the adapter-supplied guild default locale, then `en-US`.
+Adapters resolve the guild default from the gateway; there is no client/guild-locale extension to call.
 
 ## Formatting Placeholders
 
@@ -127,9 +134,11 @@ my_key: Hello %s, you have %d messages
 
 ```kotlin
 localizationService.getStringFormat(
-    key = LocalizationKeys.MY_KEY,
-    locale = locale,
-    arguments = arrayOf("User", 5)
+    PlayerMessageKeys.MY_NEW_KEY,
+    guildId,
+    guildDefaultLocale,
+    "User",
+    5,
 )
 // Result: "Hello User, you have 5 messages"
 ```
@@ -146,7 +155,7 @@ queue_description: Currently there are %d sounds in the queue of %s
 2. **Use descriptive keys** - `radio_play_found` better than `message_1`
 3. **Group related keys** - Keep radio commands together
 4. **Reuse keys when possible** - Don't duplicate similar strings
-5. **Generate keys after editing YAML** - Run `generateLangClass`
+5. **Add the key constant** - Declare it in the matching `*MessageKeys` object in `:core`
 6. **Test both languages** - Verify text displays correctly
 
 ## Common Keys
@@ -191,7 +200,7 @@ player_resume: Resume
 ```
 Exception: Key 'my_key' not found
 ```
-**Fix**: Run `./gradlew generateLangClass` to regenerate keys
+**Fix**: Add the key to `core/src/main/resources/lang/lang.yml` and both locale files
 
 ### Missing translation
 **Fix**: Add key to both `lang.yml` and `lang_es-ES.yml`
@@ -209,6 +218,6 @@ These are expected due to special characters in localization strings - they don'
 
 ## References
 
-- Gradle task: `generateLangClass`
-- Generated file: `src/main/kotlin/localization/LocalizationKeys.kt`
-- Service: `src/main/kotlin/services/localization/LocalizationService.kt`
+- Catalog: `core/src/main/resources/lang/*.yml`
+- Key objects: `core/src/main/kotlin/es/wokis/localization/*MessageKeys.kt`
+- Service: `core/src/main/kotlin/es/wokis/localization/GuildLocalizationService.kt`

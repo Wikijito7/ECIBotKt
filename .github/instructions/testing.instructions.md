@@ -9,22 +9,15 @@ This project uses:
 
 ## Test Structure
 
+Each module owns its tests under its own `src/test/kotlin/es/wokis/` root:
+
 ```
-src/test/kotlin/
-├── commands/
-│   ├── lavaplayer/
-│   ├── play/
-│   ├── player/
-│   ├── queue/
-│   ├── radio/
-│   └── ...
-├── data/
-├── services/
-│   ├── lavaplayer/
-│   ├── localization/
-│   ├── queue/
-│   └── radio/
-└── utils/
+core/src/test/kotlin/es/wokis/          # domain, localization, message, voice, neutral commands
+commands/src/test/kotlin/es/wokis/commands/   # command handlers per command
+player/src/test/kotlin/es/wokis/player/       # player engine and message views
+configuration/src/test/kotlin/es/wokis/services/config/
+locale-persistence/src/test/kotlin/es/wokis/repositories/locale/
+jda-runtime/src/test/kotlin/es/wokis/jda/     # JDA adapter: command, player, radio, message, voice
 ```
 
 ## Writing Tests
