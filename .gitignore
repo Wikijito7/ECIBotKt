@@ -45,3 +45,6 @@ bin/
 
 ### Runtime logs ###
 /jda-runtime.log
+
+### Kotlin ###
+/.kotlin/
