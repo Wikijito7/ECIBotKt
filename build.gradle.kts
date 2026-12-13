@@ -31,46 +31,15 @@ repositories {
 dependencies {
     // Neutral domain/command boundary shared with the isolated JDA runtime.
     implementation(project(":core"))
-    // Framework-independent shared JSON configuration used by the Kord and JDA runtimes.
+    // Framework-independent shared JSON configuration used by the JDA runtime.
     implementation(project(":configuration"))
-    // Shared JSON locale persistence used by both the Kord and JDA runtimes.
+    // Shared JSON locale persistence used by the JDA runtime.
     implementation(project(":locale-persistence"))
-    // Shared real-player engine used by the Kord adapter and the isolated JDA runtime.
+    // Shared real-player engine used by the JDA runtime.
     implementation(project(":player"))
 
-    // Ktor
-    implementation(libs.ktor.client.core)
-    implementation(libs.ktor.client.cio)
-    implementation(libs.ktor.client.okhttp)
-    implementation(libs.ktor.client.logging)
-    implementation(libs.ktor.client.content.negotiation)
-    implementation(libs.ktor.client.serialization.kotlin.json)
-    implementation(libs.ktor.client.client.resources)
-    implementation(libs.ktor.client.client.auth)
-    implementation(libs.ktor.client.mock)
-
-    // Koin
-    implementation(platform(libs.koin.bom))
-    implementation(libs.koin.core)
-
-    // Logger
-    implementation(libs.slf4j.simple)
-
-    // Serialization
-    implementation(libs.kotlinx.serialization)
-
-    // libdave-jvm for DAVE protocol
-    implementation(libs.libdave.api)
-    implementation(libs.libdave.impl.jni)
-    runtimeOnly(libs.libdave.natives.darwin)
-    runtimeOnly(libs.libdave.natives.linuxX64)
-    runtimeOnly(libs.libdave.natives.linuxAarch64)
-    runtimeOnly(libs.libdave.natives.winX64)
-
-    // Lavaplayer
-    implementation(libs.lavaplayer)
-    implementation(libs.lavaplayer.youtube)
-    implementation(libs.lavaplayer.lavasrc)
+    // The root project has no main sources: it aggregates the build (architecture tests only), so
+    // runtime libraries are declared by the modules that use them, not here.
 
     // Tests
     testImplementation(libs.kotlin.test)

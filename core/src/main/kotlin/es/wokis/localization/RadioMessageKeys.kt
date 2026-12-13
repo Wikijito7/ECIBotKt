@@ -3,9 +3,8 @@ package es.wokis.localization
 /**
  * Message keys used by the neutral radio command surface.
  *
- * They use the shared `lang.yml` catalog in `:core`, the source of truth the root Kord
- * `LocalizationKeys` is generated from, so both adapters render the same text. Every key here
- * already exists in both locales; the radio group adds no new catalog entries.
+ * They use the shared `lang.yml` catalog in `:core`, the single source of truth for both locales.
+ * Every key here already exists in both locales; the radio group adds no new catalog entries.
  */
 object RadioMessageKeys {
     const val RADIO_COMMAND_DESCRIPTION = "radio_command_description"

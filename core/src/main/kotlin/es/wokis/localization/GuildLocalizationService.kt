@@ -6,7 +6,7 @@ import es.wokis.domain.locale.LocaleCode
 import es.wokis.domain.model.GuildId
 
 /**
- * Gateway-neutral localization service shared by the Kord and JDA runtimes.
+ * Localization service for the JDA runtime.
  *
  * Resolution order: a persisted catalog guild locale, then the adapter-supplied guild default
  * (never a user/client locale), then `en-US`. An unknown stored value falls through; a valid locale

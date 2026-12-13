@@ -3,8 +3,8 @@ package es.wokis.localization
 /**
  * Message keys used by the neutral `/locale` command.
  *
- * They mirror the keys generated for the root Kord runtime from the same `lang.yml` catalog, so
- * both adapters render the same text without making `:core` depend on the root source set.
+ * They mirror the keys published in the shared `lang.yml` catalog in `:core`, the single source of
+ * truth for both locales, without making `:commands` depend on the resources of another module.
  */
 object LocaleMessageKeys {
     const val LOCALE_COMMAND_DESCRIPTION = "locale_command_description"

@@ -3,8 +3,7 @@ package es.wokis.localization
 /**
  * Message keys used by the neutral player command surface.
  *
- * They use the shared `lang.yml` catalog in `:core`, the source of truth the root Kord
- * `LocalizationKeys` is generated from, so both adapters render the same text.
+ * They use the shared `lang.yml` catalog in `:core`, the single source of truth for both locales.
  */
 object PlayerMessageKeys {
     const val PLAY_COMMAND_DESCRIPTION = "play_command_description"

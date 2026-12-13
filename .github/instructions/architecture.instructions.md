@@ -166,7 +166,8 @@ fun TrackBO.getDisplayTrackName(): String = ...
 ## Critical Rules
 
 1. **Never mix layers**: Presentation code shouldn't access infrastructure directly
-2. **Use DI**: Don't create dependencies manually, inject them
+2. **Use constructor injection**: dependencies are passed into handlers, never created inside them;
+   only the `JdaBootstrap` composition root constructs them (there is no DI container)
 3. **Handle errors**: Always use RemoteResponse wrapper for service calls
 4. **Localize everything**: User-facing strings must use localization
 5. **Test services**: Business logic must have unit tests

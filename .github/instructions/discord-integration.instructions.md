@@ -1,26 +1,22 @@
 # Discord Integration Instructions
 
-## Discord Library: Kord
+## Discord Library: JDA
 
-This project uses **Kord** for Discord API interaction. Currently using a **local SNAPSHOT version** with voice encryption support.
+This project uses **JDA 6.7.0** for Discord API interaction. `:jda-runtime` is the only module that
+touches gateway types; every other module stays gateway-neutral.
 
 ## Core Concepts
 
 ### Bot Setup
 
-Main bot class handles connection and event routing:
+`JdaBootstrap.kt` owns the connection: it builds one `JDA` client, registers the routers as
+listeners, awaits readiness, applies presence and publishes the global command set.
 
 ```kotlin
-class Bot(
-    private val kord: Kord,
-    private val commandHandlerService: CommandHandlerService
-) {
-    suspend fun start() {
-        kord.login {
-            presence { playing("Music") }
-        }
-    }
-}
+client.awaitReady()
+applyPresence(client, config.debug)
+publishReadyState(client, commands, config.debug)
+client.awaitShutdown()
 ```
 
 ### Command Registration
@@ -74,123 +70,92 @@ sound_command_input_description: Nombre del sonido local a reproducir
 
 **4. Command Implementation**
 
-Create the command class in appropriate package:
+Create the gateway-neutral handler in the matching package (`:commands`):
 
 ```kotlin
 package es.wokis.commands.sound
 
-class SoundCommand(
-    private val guildQueueService: GuildQueueService,
-    private val localizationService: LocalizationService
-) : Command, Autocomplete {  // Implement Autocomplete if needed
-    
-    override fun onRegisterCommand(commandBuilder: GlobalMultiApplicationCommandBuilder) {
-        // Register command with Discord
-    }
-    
-    override suspend fun onExecute(interaction, response) {
-        // Handle command execution
-    }
-    
-    override suspend fun onAutoComplete(interaction) {
-        // Handle autocomplete (optional)
+class SoundCommandHandler(
+    private val actions: PlayerActionsPort,
+    private val localizationService: GuildLocalizationService,
+) : CommandHandler {
+
+    override val name: String = "sound"
+
+    override suspend fun handle(context: CommandContext, responder: CommandResponder) {
+        // Every decision lives here; replies go through the responder.
     }
 }
 ```
 
-**5. Dependency Injection (CommandModule.kt)**
+**5. Dependency Wiring (JdaBootstrap.kt)**
 
-Register the command with Koin:
+There is no DI container. `JdaBootstrap` is the composition root and constructs the handler
+manually inside `buildCommands()`:
 
 ```kotlin
-val commandModule = module {
-    factoryOf(::PlayCommand)
-    factoryOf(::SoundCommand)  // <-- ADD THIS
-    factoryOf(::QueueCommand)
-    // ...
-}
+JdaSoundCommand(
+    SoundCommandHandler(actions, localizationService, messagePort),
+    localizationService,
+)
 ```
 
-**6. CRITICAL: CommandHandlerService (CommandHandlerService.kt)**
+**6. CRITICAL: registration and routing (JdaBootstrap.kt)**
 
 **This is the MOST COMMONLY FORGOTTEN step!**
 
-You must add your command in **FOUR places**:
+A command needs **four** wirings; missing any one means it never appears or never answers:
 
-**a) Import the command**
+**a) Handler list (routing)**
 ```kotlin
-import es.wokis.commands.sound.SoundCommand
+buildCommandRouter(
+    handlers = listOf(localeCommand, playCommand, controlCommand) + familyCommands + radioCommand,
+    // ...
+)
+```
+Routing is by `CommandHandler.name`; there is no `onExecute` switch to extend.
+
+**b) Definition publication**
+```kotlin
+soundCommand.registerIn(registrar, guildId)
+// or: registrar.register(guildId, definition)
 ```
 
-**b) Add to constructor**
+**c) Autocomplete (`buildAutocompleteRouter`, if applicable)**
 ```kotlin
-class CommandHandlerServiceImpl(
-    private val playCommand: PlayCommand,
-    private val soundCommand: SoundCommand,  // <-- ADD THIS
-    private val queueCommand: QueueCommand,
-    // ...
-) : CommandHandlerService {
+JdaAutocompleteRouter(listOf(LocaleAutocompleteHandler(), SoundAutocompleteHandler(soundsCatalog)))
 ```
 
-**c) Register in `onRegisterSimpleCommand()`**
+**d) Components (`buildComponentRouter`, if applicable)**
 ```kotlin
-override fun onRegisterSimpleCommand(commandBuilder: GlobalMultiApplicationCommandBuilder) {
-    playCommand.onRegisterCommand(commandBuilder)
-    soundCommand.onRegisterCommand(commandBuilder)  // <-- ADD THIS
-    queueCommand.onRegisterCommand(commandBuilder)
-    // ...
+SOUNDS_PAGINATION_IDS.map { id ->
+    SoundPaginationHandler(id = id, soundsCatalog = soundsCatalog, viewFactory = soundsViewFactory)
 }
 ```
 
-**d) Handle execution in `onExecute()`**
-```kotlin
-override suspend fun onExecute(interaction, response) {
-    when (val commandName = interaction.command.rootName) {
-        CommandName.Play.commandName -> playCommand.onExecute(interaction, response)
-        CommandName.Sound.commandName -> soundCommand.onExecute(interaction, response)  // <-- ADD THIS
-        CommandName.Queue.commandName -> queueCommand.onExecute(interaction, response)
-        // ...
-    }
-}
-```
+**7. Update Tests (handler / adapter tests)**
 
-**e) Handle autocomplete in `onAutocomplete()` (if applicable)**
-```kotlin
-override suspend fun onAutocomplete(interaction: AutoCompleteInteraction) {
-    when (val commandName = interaction.command.rootName) {
-        CommandName.Sound.commandName -> soundCommand.onAutoComplete(interaction)  // <-- ADD THIS
-        CommandName.Radio.commandName -> radioGroupCommand.onAutoComplete(interaction)
-    }
-}
-```
-
-**7. Update Tests (CommandHandlerServiceTest.kt)**
-
-Add the command to tests:
+Strict MockK only — no `relaxed = true`:
 
 ```kotlin
-class CommandHandlerServiceTest {
-    private val playCommand: PlayCommand = mockk()
-    private val soundCommand: SoundCommand = mockk()  // <-- ADD THIS
-    // ...
-    
-    private val commandHandlerService = CommandHandlerServiceImpl(
-        playCommand = playCommand,
-        soundCommand = soundCommand,  // <-- ADD THIS
-        // ...
-    )
-    
+class JdaSoundCommandTest {
+    private val actions = mockk<PlayerActionsPort>()
+    private val localizationService = mockk<GuildLocalizationService>()
+    private val responder = mockk<CommandResponder>()
+
     @Test
-    fun `When onRegisterSimpleCommand is called Then register all commands`() {
+    fun `Given a sound invocation When handled Then defer publicly then reply`() = runTest {
         // Given
-        justRun { soundCommand.onRegisterCommand(any()) }  // <-- ADD THIS
-        // ...
-        
+        coEvery { responder.defer(ephemeral = false) } just Runs
+        coEvery { actions.play(any(), "boom") } returns "playing"
+
+        // When
+        JdaSoundCommand(SoundCommandHandler(actions, localizationService), localizationService)
+            .handle(context, responder)
+
         // Then
-        verify(exactly = 1) {
-            soundCommand.onRegisterCommand(commandBuilder)  // <-- ADD THIS
-            // ...
-        }
+        coVerify(exactly = 1) { responder.defer(ephemeral = false) }
+        coVerify(exactly = 1) { responder.respond(any()) }
     }
 }
 ```
@@ -425,20 +390,21 @@ embed {
 
 ### Connecting
 
+Voice lives behind `:core`'s `VoiceSessionPort`; the JDA implementation is
+`JdaVoiceSessionPort` in `:jda-runtime`:
+
 ```kotlin
-suspend fun connectToVoiceChannel() {
-    voiceChannel.connect {
-        audioProvider { audioPlayer.provide(20, TimeUnit.MILLISECONDS)?.let { 
-            AudioFrame.fromData(it.data) 
-        } }
-    }
-}
+val audioManager = guild.audioManager
+audioManager.setConnectionListener(waiter)   // awaits connected/disconnected
+audioManager.setAutoReconnect(false)
+audioManager.openAudioConnection(channel)
+audioManager.setSendingHandler(JdaAudioSendHandler(source))
 ```
 
 ### Audio Playback
 
-Uses Lavaplayer with Kord voice integration:
-- Audio provided in 20ms frames
+Uses Lavaplayer (via `:player`'s `PlayerEngine`) with JDA's `AudioSendHandler`:
+- Pre-encoded Opus frames are pulled by the send handler
 - Supports multiple sources (YouTube, SoundCloud, Spotify, Radio)
 - Per-guild audio player instances
 
@@ -503,15 +469,19 @@ when (val result = service.call()) {
 
 ## Testing
 
-Mock Discord interactions:
+Neutral handlers are tested against `CommandContext` + a strict `CommandResponder` mock; JDA types
+stay in `:jda-runtime` tests:
 
 ```kotlin
-val interaction = mockk<ChatInputCommandInteraction> {
-    every { kord } returns mockedKord
-    every { guildLocale } returns Locale.ENGLISH_UNITED_STATES
-}
-
-val response = mockk<DeferredPublicMessageInteractionResponseBehavior>()
+val context = CommandContext(
+    commandName = "play",
+    guildId = GuildId(1u),
+    channelId = ChannelId(2u),
+    userId = UserId(3u),
+    locale = null,
+)
+val responder = mockk<CommandResponder>()   // strict: no relaxed = true
+coEvery { responder.defer(ephemeral = false) } just Runs
 ```
 
 See `testing.instructions.md` for full testing patterns.

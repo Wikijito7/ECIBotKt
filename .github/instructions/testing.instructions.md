@@ -43,21 +43,29 @@ class RadioCountryCodesCommandTest {
 }
 ```
 
-### Mocking Discord Interactions
+### Mocking Command Interactions
+
+Neutral handlers take `CommandContext` and a `CommandResponder`, so no gateway type is mocked.
+JDA-specific adapters are tested in `:jda-runtime` with MockK strict mode (never `relaxed = true`):
 
 ```kotlin
-import dev.kord.common.Locale
-import dev.kord.core.entity.interaction.ChatInputCommandInteraction
-import io.mockk.every
+import es.wokis.commands.neutral.CommandContext
+import es.wokis.commands.neutral.CommandResponder
+import io.mockk.coEvery
 import io.mockk.mockk
-import mock.mockedKord
 
-val interaction = mockk<ChatInputCommandInteraction> {
-    every { kord } returns mockedKord
-    every { guildLocale } returns Locale.ENGLISH_UNITED_STATES
-    every { id } returns Snowflake(123)
-}
+val context = CommandContext(
+    commandName = "play",
+    guildId = GuildId(1u),
+    channelId = ChannelId(2u),
+    userId = UserId(3u),
+    locale = null,
+)
+val responder: CommandResponder = mockk()
+coEvery { responder.defer(ephemeral = false) } just Runs
 ```
+
+Every stub is explicit: an unexpected call is a test failure, not a default return.
 
 ### Mocking Services
 
@@ -142,8 +150,8 @@ fun `Given valid response When getCountryCodes Then return success`() = runTest 
 | `coEvery { }` | Suspend functions |
 | `verify { }` | Verify regular calls |
 | `coVerify { }` | Verify suspend calls |
-| `mockk()` | Create mock objects |
-| `mockk<T>(relaxed = true)` | Create mock with default returns |
+| `mockk()` | Create mock objects (strict mode — default) |
+| `mockk(relaxed = true)` | Not used in this project; stub every call explicitly |
 
 ### Common Mocks
 

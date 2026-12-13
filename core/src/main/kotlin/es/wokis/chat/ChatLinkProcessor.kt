@@ -26,7 +26,7 @@ private val MEXICO_PATTERN = Pattern.compile("m[eé]xico", Pattern.CASE_INSENSIT
 private fun List<String>.asRegex() = Regex("(${joinToString(separator = "|")})")
 
 /**
- * Gateway-neutral fixed-link rewriting and reaction spec shared by the Kord and JDA runtimes.
+ * Gateway-neutral fixed-link rewriting and reaction spec used by the JDA runtime.
  *
  * The rules reproduce the legacy Kord `MessageProcessorService` exactly, including unescaped dots
  * in the built regexes, the twitter `/status/` gate and the first-family-wins precedence.
