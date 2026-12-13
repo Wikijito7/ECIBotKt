@@ -62,13 +62,13 @@ application {
     mainClass.set("es.wokis.jda.JdaBootstrapKt")
 }
 
-// Run from the repository root so Kord and JDA share `./data`. A packaged artifact needs the same
-// CWD, and the two runtimes must not run concurrently against the same mutable data/token.
+// Run from the repository root so the runtime resolves `./data` from a stable CWD; a packaged
+// artifact needs the same working directory.
 tasks.named<JavaExec>("run") {
     workingDir = rootProject.projectDir
 }
 
-// Single runnable artifact, mirroring the root `fatJar` convention.
+// Single runnable artifact for the JDA runtime.
 tasks {
     val fatJar = register<Jar>("fatJar") {
         // We need this for Gradle optimization to work

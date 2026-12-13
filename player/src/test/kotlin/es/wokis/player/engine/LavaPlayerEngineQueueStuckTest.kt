@@ -47,7 +47,8 @@ class LavaPlayerEngineQueueStuckTest {
 
                 awaitUntil {
                     harness.engine.snapshot().current == null &&
-                        events.any { it is PlayerEvent.PlaybackFailed }
+                        events.any { it is PlayerEvent.PlaybackFailed } &&
+                        events.any { it is PlayerEvent.QueueChanged }
                 }
                 val snapshot = harness.engine.snapshot()
                 assertNull(snapshot.current, "a start that never happened must not leave a ghost current track")
@@ -96,7 +97,8 @@ class LavaPlayerEngineQueueStuckTest {
 
                 awaitUntil {
                     harness.engine.snapshot().current == null &&
-                        events.any { it is PlayerEvent.PlaybackFailed }
+                        events.any { it is PlayerEvent.PlaybackFailed } &&
+                        events.any { it is PlayerEvent.QueueChanged }
                 }
                 assertNull(harness.engine.snapshot().current)
                 assertEquals(
@@ -136,7 +138,8 @@ class LavaPlayerEngineQueueStuckTest {
 
             awaitUntil(4_000) {
                 harness.engine.snapshot().current == null &&
-                    events.any { it is PlayerEvent.PlaybackFailed }
+                    events.any { it is PlayerEvent.PlaybackFailed } &&
+                    events.any { it is PlayerEvent.QueueChanged }
             }
             assertNull(harness.engine.snapshot().current, "a failed retry must not keep the ghost current track")
             assertEquals(

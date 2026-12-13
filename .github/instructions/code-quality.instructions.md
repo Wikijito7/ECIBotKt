@@ -51,14 +51,14 @@ Imports must be in alphabetical order.
 
 **Wrong**:
 ```kotlin
-import dev.kord.core.entity.interaction.SubCommand
-import dev.kord.core.entity.interaction.GroupCommand
+import net.dv8tion.jda.api.entities.channel.concrete.VoiceChannel
+import net.dv8tion.jda.api.entities.Guild
 ```
 
 **Correct**:
 ```kotlin
-import dev.kord.core.entity.interaction.GroupCommand
-import dev.kord.core.entity.interaction.SubCommand
+import net.dv8tion.jda.api.entities.Guild
+import net.dv8tion.jda.api.entities.channel.concrete.VoiceChannel
 ```
 
 #### 2. final-newline

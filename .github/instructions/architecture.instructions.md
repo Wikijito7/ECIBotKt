@@ -74,32 +74,24 @@ data class RadioDTO(
 )
 ```
 
-### 4. Infrastructure Layer (`bot/`, `di/`, utils)
-- **Purpose**: External integrations and utilities
+### 4. Infrastructure Layer (`:jda-runtime`)
+- **Purpose**: Discord gateway integration, HTTP, wiring
 - **Components**:
-  - `Bot.kt`: Discord connection and event routing
-  - `di/`: Koin modules for dependency injection
+  - `JdaBootstrap.kt`: Discord connection, event routing and composition root
+  - `command/`, `player/`, `radio/`, `message/`, `voice/`: JDA adapters over the neutral modules
   - HTTP clients, logging, extensions
 
-## Dependency Injection (Koin)
+## Dependency Wiring
 
-### Module Organization
-```kotlin
-// BotModule.kt
-single { Bot(get(), get()) }
-
-// ServicesModule.kt
-single { RadioService(get(), get()) }
-
-// CommandModule.kt
-single { RadioGroupCommand(get(), get(), ...) }
-```
+There is no DI container. `jda-runtime`'s `JdaBootstrap.kt` is the composition root and constructs
+the shared services from `:core`, `:configuration`, `:locale-persistence`, `:player` and `:commands`
+explicitly, then hands them to the handlers.
 
 ### Best Practices
 - Use constructor injection
 - Define interfaces for testability
-- Group related dependencies in modules
-- Use `single` for stateful services, `factory` for stateless
+- Keep construction in the composition root, not in handlers
+- Share stateful services (player engine, localization) across handlers
 
 ## Key Patterns
 
@@ -136,43 +128,16 @@ localizationService.getString(
 ## Project Structure
 
 ```
-src/main/kotlin/es/wokis/
-├── bot/
-│   └── Bot.kt                    # Main Discord bot setup
-├── commands/
-│   ├── Command.kt                # Base interfaces
-│   ├── CommandName.kt            # Command name constants
-│   ├── ComponentsEnum.kt         # Component ID constants
-│   ├── commons/                  # Shared utilities
-│   ├── lavaplayer/              # Audio commands
-│   ├── player/                  # Player controls
-│   ├── play/                    # Play command
-│   ├── queue/                   # Queue management
-│   ├── radio/                   # Radio commands
-│   │   ├── RadioGroupCommand.kt
-│   │   ├── RadioUtils.kt
-│   │   └── subcommands/
-│   ├── skip/                    # Skip track
-│   └── tts/                     # Text-to-speech
-├── data/
-│   ├── error/
-│   ├── radio/
-│   └── response/
-├── di/
-│   ├── BotModule.kt
-│   ├── CommandModule.kt
-│   ├── DomainModule.kt
-│   ├── RemoteModule.kt
-│   └── ServicesModule.kt
-├── domain/
-├── services/
-│   ├── commands/
-│   ├── config/
-│   ├── lavaplayer/
-│   ├── localization/
-│   ├── queue/
-│   └── radio/
-└── utils/
+ECIBotKt/
+├── core/                # Neutral domain, command contracts, message views, localization catalog
+│   └── src/main/kotlin/es/wokis/
+├── configuration/       # Shared JSON configuration (`config.json` contract, template, loader)
+├── locale-persistence/  # Persisted guild locale storage
+├── player/              # Real-player engine shared by the adapters
+├── commands/            # Gateway-neutral command handlers
+├── jda-runtime/         # Runnable JDA adapter (bootstrap, router, gateway wiring)
+│   └── src/main/kotlin/es/wokis/jda/
+└── build.gradle.kts     # Aggregator: Detekt budget, Sonar and coverage aggregation
 ```
 
 ## State Management
@@ -183,8 +148,8 @@ src/main/kotlin/es/wokis/
 - Examples: Player state, queue, current track
 
 ### Configuration
-- JSON files in `src/main/resources/`
-- Loaded at startup via `ConfigService`
+- Shared `./data/config.json`, loaded at startup through `:configuration` (`ConfigLoader`)
+- Template shipped in `configuration/src/main/resources/template/config_template.json`
 - Environment-specific (debug vs production)
 
 ## Extension Functions
@@ -201,7 +166,8 @@ fun TrackBO.getDisplayTrackName(): String = ...
 ## Critical Rules
 
 1. **Never mix layers**: Presentation code shouldn't access infrastructure directly
-2. **Use DI**: Don't create dependencies manually, inject them
+2. **Use constructor injection**: dependencies are passed into handlers, never created inside them;
+   only the `JdaBootstrap` composition root constructs them (there is no DI container)
 3. **Handle errors**: Always use RemoteResponse wrapper for service calls
 4. **Localize everything**: User-facing strings must use localization
 5. **Test services**: Business logic must have unit tests

@@ -20,6 +20,7 @@ class ImportBoundaryPolicyTest {
     private val adapterPackages = listOf(
         "es.wokis.jda",
         "es.wokis.jda.command",
+        "es.wokis.jda.message",
         "es.wokis.jda.player",
         "es.wokis.jda.voice",
     )
@@ -77,7 +78,6 @@ class ImportBoundaryPolicyTest {
         val phase2 = ImportBoundaryConfigs.phase2()
         val phase6 = ImportBoundaryConfigs.phase6()
         val expectedModules = setOf(
-            SourceModule.ROOT,
             SourceModule.CORE,
             SourceModule.CONFIGURATION,
             SourceModule.LOCALE_PERSISTENCE,
@@ -88,8 +88,13 @@ class ImportBoundaryPolicyTest {
 
         assertEquals(phase2.roots, phase6.roots)
         assertEquals(expectedModules, phase2.roots.map { it.module }.toSet())
-        assertEquals(emptyList(), phase2.excludedRoots)
-        assertEquals(emptyList(), phase6.excludedRoots)
+        assertEquals(
+            expectedModules,
+            SourceModule.entries.toSet(),
+            "the root project owns no production source root, so no ROOT module may exist",
+        )
+        assertEquals(listOf(ImportBoundaryConfigs.ARCHITECTURE_TOOLING_ROOT), phase2.excludedRoots)
+        assertEquals(listOf(ImportBoundaryConfigs.ARCHITECTURE_TOOLING_ROOT), phase6.excludedRoots)
         assertEquals(ScanMode.PHASE_2, phase2.mode)
         assertEquals(ScanMode.PHASE_6, phase6.mode)
     }
@@ -101,8 +106,8 @@ class ImportBoundaryPolicyTest {
         )
         val policy = ImportBoundaryPolicy(ScanMode.PHASE_2)
 
-        val backticked = policy.evaluate(SourceModule.ROOT, "solid.root", header.imports[0])
-        val vendor = policy.evaluate(SourceModule.ROOT, "solid.root", header.imports[1])
+        val backticked = policy.evaluate(SourceModule.CORE, "es.wokis.core", header.imports[0])
+        val vendor = policy.evaluate(SourceModule.CORE, "es.wokis.core", header.imports[1])
 
         assertTrue(backticked.allowed)
         assertNull(backticked.vendor)
@@ -116,11 +121,7 @@ class ImportBoundaryPolicyTest {
     }
 
     private fun phase2Cases(): List<PolicyCase> = buildList {
-        // Phase 2 root: Kord is grandfathered legacy; every other vendor is denied,
-        // including when the file declares an adapter-looking package.
-        addAll(rootPhase2Cases())
-
-        // Phase 2 gateway-free modules deny all four vendors.
+        // Phase 2 gateway-free modules deny all four vendors, Kord included.
         gatewayFreeModules().forEach { (module, packageName) ->
             vendorImports.forEach { vendorImport ->
                 add(
@@ -161,10 +162,7 @@ class ImportBoundaryPolicyTest {
     }
 
     private fun phase6Cases(): List<PolicyCase> = buildList {
-        // Phase 6 root removes the Kord exception and never authorizes by package.
-        addAll(rootPhase6Cases())
-
-        // Phase 6 :core and :locale-persistence deny all four vendors.
+        // Phase 6 denies every vendor outside the declared adapter packages, Kord included.
         gatewayFreeModules().forEach { (module, packageName) ->
             vendorImports.forEach { vendorImport ->
                 add(
@@ -202,61 +200,6 @@ class ImportBoundaryPolicyTest {
 
         addAll(normalizationCases(ScanMode.PHASE_6))
         addAll(nonVendorCases())
-    }
-
-    private fun rootPhase2Cases(): List<PolicyCase> = buildList {
-        vendorImports.forEach { vendorImport ->
-            val expected = vendorImport.vendor == VendorFamily.KORD
-            add(
-                PolicyCase(
-                    "P2 root ${vendorImport.vendor} ${if (expected) "allowed" else "denied"}",
-                    ScanMode.PHASE_2,
-                    SourceModule.ROOT,
-                    "solid.root",
-                    vendorImport.importName,
-                    expected,
-                    vendorImport.vendor,
-                ),
-            )
-            add(
-                PolicyCase(
-                    "P2 root ${vendorImport.vendor} ${if (expected) "allowed" else "denied"} in adapter-looking package",
-                    ScanMode.PHASE_2,
-                    SourceModule.ROOT,
-                    "es.wokis.jda.command",
-                    vendorImport.importName,
-                    expected,
-                    vendorImport.vendor,
-                ),
-            )
-        }
-    }
-
-    private fun rootPhase6Cases(): List<PolicyCase> = buildList {
-        vendorImports.forEach { vendorImport ->
-            add(
-                PolicyCase(
-                    "P6 root ${vendorImport.vendor} denied",
-                    ScanMode.PHASE_6,
-                    SourceModule.ROOT,
-                    "solid.root",
-                    vendorImport.importName,
-                    false,
-                    vendorImport.vendor,
-                ),
-            )
-            add(
-                PolicyCase(
-                    "P6 root ${vendorImport.vendor} denied in adapter-looking package",
-                    ScanMode.PHASE_6,
-                    SourceModule.ROOT,
-                    "es.wokis.jda",
-                    vendorImport.importName,
-                    false,
-                    vendorImport.vendor,
-                ),
-            )
-        }
     }
 
     private fun gatewayFreeModules(): List<Pair<SourceModule, String>> = listOf(
@@ -340,10 +283,10 @@ class ImportBoundaryPolicyTest {
             VendorFamily.LIBDAVE,
         ),
         PolicyCase(
-            "$mode root wildcard JDA denied",
+            "$mode jda-runtime wildcard JDA denied outside adapter packages",
             mode,
-            SourceModule.ROOT,
-            "solid.root",
+            SourceModule.JDA_RUNTIME,
+            "other.pkg",
             "net.dv8tion.jda.api.*",
             false,
             VendorFamily.JDA,
@@ -352,10 +295,10 @@ class ImportBoundaryPolicyTest {
 
     private fun nonVendorCases(): List<PolicyCase> = listOf(
         PolicyCase(
-            "root kordextra is not Kord",
+            "core kordextra is not Kord",
             ScanMode.PHASE_2,
-            SourceModule.ROOT,
-            "solid.root",
+            SourceModule.CORE,
+            "es.wokis.core",
             "dev.kordextra.Type",
             true,
             null,

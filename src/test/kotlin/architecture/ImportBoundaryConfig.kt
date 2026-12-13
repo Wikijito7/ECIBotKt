@@ -30,9 +30,14 @@ data class ImportBoundaryConfig(
 
 object ImportBoundaryConfigs {
 
-    private val PHASE_2_ROOTS = listOf(
-        SourceRootRule("src/main/kotlin", SourceModule.ROOT),
-        SourceRootRule("src/test/kotlin", SourceModule.ROOT),
+    /**
+     * The root project no longer owns production Kotlin sources, so no root source tree is
+     * classified. This directory holds the scanner tooling itself and is therefore excluded
+     * instead of being classified as a module source root.
+     */
+    const val ARCHITECTURE_TOOLING_ROOT = "src/test/kotlin/architecture"
+
+    private val MODULE_ROOTS = listOf(
         SourceRootRule("core/src/main/kotlin", SourceModule.CORE),
         SourceRootRule("core/src/test/kotlin", SourceModule.CORE),
         SourceRootRule("configuration/src/main/kotlin", SourceModule.CONFIGURATION),
@@ -47,20 +52,25 @@ object ImportBoundaryConfigs {
         SourceRootRule("jda-runtime/src/test/kotlin", SourceModule.JDA_RUNTIME),
     )
 
+    private val TOOLING_EXCLUSIONS = listOf(ARCHITECTURE_TOOLING_ROOT)
+
     /**
-     * Phase 2 scans the current production modules in their legacy Kord state.
+     * Phase 2 scans the same module roots as Phase 6. The former root Kord exception is retired,
+     * so the two phases differ only in the reported [ScanMode].
      */
     fun phase2(): ImportBoundaryConfig = ImportBoundaryConfig(
         mode = ScanMode.PHASE_2,
-        roots = PHASE_2_ROOTS,
+        roots = MODULE_ROOTS,
+        excludedRoots = TOOLING_EXCLUSIONS,
     )
 
     /**
-     * Phase 6 removes the root Kord exception, so every gateway-facing vendor
-     * import must live inside the declared :jda-runtime adapter packages.
+     * Phase 6 keeps every gateway-facing vendor import inside the declared :jda-runtime adapter
+     * packages and rejects any vendor import at all outside them.
      */
     fun phase6(): ImportBoundaryConfig = ImportBoundaryConfig(
         mode = ScanMode.PHASE_6,
-        roots = PHASE_2_ROOTS,
+        roots = MODULE_ROOTS,
+        excludedRoots = TOOLING_EXCLUSIONS,
     )
 }
