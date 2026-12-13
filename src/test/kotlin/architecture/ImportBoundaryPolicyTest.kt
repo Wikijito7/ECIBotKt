@@ -20,6 +20,7 @@ class ImportBoundaryPolicyTest {
     private val adapterPackages = listOf(
         "es.wokis.jda",
         "es.wokis.jda.command",
+        "es.wokis.jda.message",
         "es.wokis.jda.player",
         "es.wokis.jda.voice",
     )
