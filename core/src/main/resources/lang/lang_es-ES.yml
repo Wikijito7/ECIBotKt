@@ -117,6 +117,7 @@ player_load_timeout: La carga no produjo una pista activa a tiempo, así que el 
 player_load_rejected: El proveedor rechazó la carga; revisa la entrada e inténtalo de nuevo.
 player_playback_failed: El proveedor no pudo reproducir esa pista; la cola continuó.
 player_voice_session_refused: La reproducción comenzó, pero la sesión de voz pertenece a otra ruta de voz. Desconéctala y usa reconectar.
+player_voice_session_reconnecting: El bot todavía está reconectando su sesión de voz; la reproducción continuará en la nueva conexión.
 player_voice_connection_failed: No se pudo abrir la conexión de voz; revisa los permisos de voz del bot.
 player_paused: Reproducción pausada.
 player_resumed: Reproducción reanudada.

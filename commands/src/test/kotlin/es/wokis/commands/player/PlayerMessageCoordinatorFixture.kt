@@ -169,18 +169,39 @@ internal class FakePlayerEventsPort(
     playbackSource: MutableStateFlow<PlayerPlaybackState>,
 ) : PlayerEventsPort {
 
+    private val reconnectingSource = MutableStateFlow(false)
+
     override val events: Flow<PlayerEvent> = eventSource
 
     override val playbackState: StateFlow<PlayerPlaybackState> = playbackSource
+
+    override val reconnecting: StateFlow<Boolean> = reconnectingSource
 
     val connected = mutableListOf<PlayerVoiceTarget>()
 
     var connectResult = true
     var connectFailure: Throwable? = null
 
+    /** Explicit outcome override for the reconnect/closing branches; null derives from [connectResult]. */
+    var connectOutcomeResult: PlayerVoiceConnectOutcome? = null
+
+    fun setReconnecting(reconnecting: Boolean) {
+        reconnectingSource.value = reconnecting
+    }
+
     override suspend fun connect(target: PlayerVoiceTarget): Boolean {
+        recordConnect(target)
+        return connectResult
+    }
+
+    override suspend fun connectOutcome(target: PlayerVoiceTarget): PlayerVoiceConnectOutcome {
+        recordConnect(target)
+        return connectOutcomeResult
+            ?: if (connectResult) PlayerVoiceConnectOutcome.CONNECTED else PlayerVoiceConnectOutcome.REFUSED
+    }
+
+    private fun recordConnect(target: PlayerVoiceTarget) {
         connected += target
         connectFailure?.let { throw it }
-        return connectResult
     }
 }

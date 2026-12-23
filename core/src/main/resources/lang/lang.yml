@@ -125,6 +125,7 @@ player_load_timeout: The load did not produce an active track in time, so the bo
 player_load_rejected: The provider rejected the load; check the input and try again.
 player_playback_failed: The provider could not play that track; the queue moved on.
 player_voice_session_refused: Playback started, but the voice session is owned by another voice path. Disconnect it and use reconnect.
+player_voice_session_reconnecting: The bot is still reconnecting its voice session; playback will continue on the new connection.
 player_voice_connection_failed: The voice connection could not be opened; check the bot's voice permissions.
 player_paused: Playback paused.
 player_resumed: Playback resumed.
