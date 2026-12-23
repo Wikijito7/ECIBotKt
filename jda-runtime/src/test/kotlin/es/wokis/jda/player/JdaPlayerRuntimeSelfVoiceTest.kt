@@ -5,6 +5,7 @@ import es.wokis.player.engine.PlayerEngineFactory
 import es.wokis.player.engine.PlayerEngines
 import es.wokis.player.engine.audio.ContinuousPlayerAudioStream
 import es.wokis.player.engine.audio.PlayerAudioState
+import es.wokis.player.engine.model.PlayerSnapshot
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -35,45 +37,152 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * Kord parity for a self voice disconnect: leaving voice stops the guild engine and drops its voice
- * session, an explicit reconnect is left untouched, and a guild without a player is a no-op.
+ * JDA 6.7.0 parity for a self voice disconnect: JDA detaches the audio connection when the voice
+ * socket closes, unordered against the gateway event, so a genuine external kick still reports a
+ * live session at dispatch. The runtime defers the decision and rechecks: no longer live stops the
+ * guild engine and drops adapter ownership, still live ignores a stale leave, an expected close is
+ * left untouched, and a guild without a player is a no-op.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class JdaPlayerRuntimeSelfVoiceTest {
 
     @Test
-    fun `Given a live guild session When the bot leaves voice Then stop the engine and disconnect`() = runTest {
-        val fixture = SelfVoiceFixture(testScheduler)
-        try {
-            assertTrue(fixture.runtime.connect(fixture.guild, fixture.channel), "the fixture must own a session")
+    fun `Given an externally kicked session When JDA drops the audio session during the recheck Then stop the engine after it`() =
+        runTest {
+            val fixture = SelfVoiceFixture(testScheduler)
+            try {
+                assertTrue(fixture.runtime.connect(fixture.guild, fixture.channel), "the fixture must own a session")
+                // Given: JDA 6.7.0 dispatches the genuine kick while the audio manager still reports connected.
+                assertTrue(fixture.connected, "a genuine kick still reports live at event dispatch")
+                fixture.runtime.handleSelfVoiceDisconnected(fixture.guild)
+                runCurrent()
 
-            fixture.runtime.handleSelfVoiceDisconnected(fixture.guild)
-            advanceUntilIdle()
+                // When: the poll window is still open and the first check still reports live, no decision may run yet.
+                coVerify(exactly = 0) { fixture.engine.stop() }
+                verify(exactly = 0) { fixture.audioManager.closeAudioConnection() }
+                advanceTimeBy(RECHECK_POLL_MILLIS)
+                runCurrent()
+                coVerify(exactly = 0) { fixture.engine.stop() }
 
-            coVerify(exactly = 1) { fixture.engine.stop() }
-            verify(exactly = 1) { fixture.audioManager.closeAudioConnection() }
-            assertFalse(fixture.connected, "the voice session must be dropped after the self disconnect")
-        } finally {
-            fixture.close()
+                // And: JDA detaches the audio session during the poll window, before a later check.
+                fixture.dropAudioSessionDuringDefer()
+                runCurrent()
+                coVerify(exactly = 0) { fixture.engine.stop() }
+
+                advanceTimeBy(RECHECK_BUDGET_MILLIS)
+                runCurrent()
+                advanceUntilIdle()
+
+                // Then: a poll saw no live session and only now stops the engine and drops ownership.
+                coVerify(exactly = 1) { fixture.engine.stop() }
+                verify(exactly = 0) {
+                    fixture.audioManager.closeAudioConnection()
+                }
+                assertFalse(fixture.connected, "the kicked session is already gone")
+                fixture.connected = true
+                assertFalse(
+                    fixture.runtime.voiceAdapterFor(fixture.guild).hasLiveOwnedSession,
+                    "the external leave must disconnect and drop ownership of the session",
+                )
+            } finally {
+                fixture.close()
+            }
         }
-    }
 
     @Test
-    fun `Given the engine fails to stop When the bot leaves voice Then the adapter still disconnects`() = runTest {
-        val fixture = SelfVoiceFixture(testScheduler, stopFailure = IllegalStateException("engine stop failed"))
-        try {
-            assertTrue(fixture.runtime.connect(fixture.guild, fixture.channel), "the fixture must own a session")
+    fun `Given the engine fails to stop When a kicked session is rechecked Then still drop ownership after the defer`() =
+        runTest {
+            val fixture = SelfVoiceFixture(testScheduler, stopFailure = IllegalStateException("engine stop failed"))
+            try {
+                assertTrue(fixture.runtime.connect(fixture.guild, fixture.channel), "the fixture must own a session")
+                fixture.runtime.handleSelfVoiceDisconnected(fixture.guild)
+                runCurrent()
+                coVerify(exactly = 0) { fixture.engine.stop() }
 
-            fixture.runtime.handleSelfVoiceDisconnected(fixture.guild)
-            advanceUntilIdle()
+                advanceTimeBy(RECHECK_POLL_MILLIS)
+                runCurrent()
+                coVerify(exactly = 0) { fixture.engine.stop() }
+                fixture.dropAudioSessionDuringDefer()
+                advanceTimeBy(RECHECK_BUDGET_MILLIS)
+                runCurrent()
+                advanceUntilIdle()
 
-            coVerify(exactly = 1) { fixture.engine.stop() }
-            verify(exactly = 1) { fixture.audioManager.closeAudioConnection() }
-            assertFalse(fixture.connected, "a failed stop must not keep the voice session open")
-        } finally {
-            fixture.close()
+                coVerify(exactly = 1) { fixture.engine.stop() }
+                verify(exactly = 0) { fixture.audioManager.closeAudioConnection() }
+                assertFalse(fixture.connected, "a failed stop must not keep a dropped session open")
+                fixture.connected = true
+                assertFalse(
+                    fixture.runtime.voiceAdapterFor(fixture.guild).hasLiveOwnedSession,
+                    "a failed stop must still let the adapter drop ownership of the session",
+                )
+            } finally {
+                fixture.close()
+            }
         }
-    }
+
+    @Test
+    fun `Given a stale leave whose owned session stays live When the recheck runs Then ignore it once without a later stop`() =
+        runTest {
+            val fixture = SelfVoiceFixture(testScheduler)
+            try {
+                assertTrue(fixture.runtime.connect(fixture.guild, fixture.channel), "the fixture must own a session")
+                assertTrue(fixture.connected, "the fixture must model a live session at dispatch")
+
+                // When: a stale old-session leave arrives while the fresh session stays live through every poll.
+                fixture.runtime.handleSelfVoiceDisconnected(fixture.guild)
+                runCurrent()
+                advanceTimeBy(RECHECK_BUDGET_MILLIS + 1L)
+                runCurrent()
+
+                // Then: the one decision at budget expiry ignores the leave and keeps the session.
+                coVerify(exactly = 0) { fixture.engine.stop() }
+                verify(exactly = 0) { fixture.audioManager.closeAudioConnection() }
+                assertTrue(fixture.connected, "the live owned session must be preserved")
+                assertTrue(
+                    fixture.runtime.voiceAdapterFor(fixture.guild).hasLiveOwnedSession,
+                    "the recheck must observe the owned session still live",
+                )
+
+                // And: that decision is not revisited after the budget without a new gateway event.
+                fixture.dropAudioSessionDuringDefer()
+                advanceUntilIdle()
+
+                coVerify(exactly = 0) { fixture.engine.stop() }
+                verify(exactly = 0) { fixture.audioManager.closeAudioConnection() }
+            } finally {
+                fixture.close()
+            }
+        }
+
+    @Test
+    fun `Given our own close still reported live When its self leave arrives Then consume the token without deferring`() =
+        runTest {
+            val fixture = SelfVoiceFixture(testScheduler)
+            try {
+                assertTrue(fixture.runtime.connect(fixture.guild, fixture.channel), "the fixture must own a session")
+                // Hold JDA's close open so the gateway leave arrives while the audio session still reports live.
+                fixture.holdAudioClose = true
+
+                // Our own close: the idle-leave path stops the engine and closes the session intentionally.
+                fixture.engine.stop()
+                fixture.runtime.voiceAdapterFor(fixture.guild).disconnectIfIdle()
+                coVerify(exactly = 1) { fixture.engine.stop() }
+                verify(exactly = 1) { fixture.audioManager.closeAudioConnection() }
+
+                // When: JDA reports the self leave of our own close while it still looks live.
+                fixture.runtime.handleSelfVoiceDisconnected(fixture.guild)
+                runCurrent()
+                // And: the audio connection drops during what would be the poll window.
+                fixture.dropAudioSessionDuringDefer()
+                advanceUntilIdle()
+
+                // Then: the expected-self-leave token consumed it; the defer path never ran another stop.
+                coVerify(exactly = 1) { fixture.engine.stop() }
+                verify(exactly = 1) { fixture.audioManager.closeAudioConnection() }
+            } finally {
+                fixture.close()
+            }
+        }
 
     @Test
     fun `Given an explicit reconnect in flight When the bot leaves voice Then skip the engine stop and disconnect`() =
@@ -111,7 +220,7 @@ class JdaPlayerRuntimeSelfVoiceTest {
         }
 
     @Test
-    fun `Given our own voice close already stopped the engine When the leave is reported again Then do not stop twice`() =
+    fun `Given our own voice close already stopped the engine When the leave is reported Then do not stop twice`() =
         runTest {
             val fixture = SelfVoiceFixture(testScheduler)
             try {
@@ -120,17 +229,17 @@ class JdaPlayerRuntimeSelfVoiceTest {
                     "the fixture must own a session",
                 )
 
-                // Our own leave: stop the engine and close the session through the adapter.
-                fixture.runtime.handleSelfVoiceDisconnected(fixture.guild)
-                advanceUntilIdle()
+                // Our own close: the idle-leave path stops the engine and closes the session intentionally.
+                fixture.engine.stop()
+                fixture.runtime.voiceAdapterFor(fixture.guild).disconnectIfIdle()
                 coVerify(exactly = 1) { fixture.engine.stop() }
                 verify(exactly = 1) { fixture.audioManager.closeAudioConnection() }
 
-                // When: JDA reports the same self leave again, it is our own expected close.
+                // When: JDA reports the self leave produced by our own close.
                 fixture.runtime.handleSelfVoiceDisconnected(fixture.guild)
                 advanceUntilIdle()
 
-                // Then: the consumed self leave must not stop a fresh engine state twice.
+                // Then: the expected one-shot self leave must not stop the engine again.
                 coVerify(exactly = 1) { fixture.engine.stop() }
                 verify(exactly = 1) { fixture.audioManager.closeAudioConnection() }
             } finally {
@@ -161,6 +270,7 @@ class JdaPlayerRuntimeSelfVoiceTest {
         val guild: Guild = mockk { every { idLong } returns GUILD_ID }
         val engine: PlayerEngine = mockk {
             every { events } returns emptyFlow()
+            every { snapshot() } returns PlayerSnapshot()
             every { audioStream() } returns FakeStream()
             if (stopFailure == null) {
                 coEvery { stop() } returns true
@@ -184,6 +294,9 @@ class JdaPlayerRuntimeSelfVoiceTest {
         /** Keeps JDA reporting a live connection so a reconnect cannot reach its finish phase. */
         var holdConnectionOpen = false
 
+        /** Keeps JDA reporting a live connection after our own close, as during a real close handshake. */
+        var holdAudioClose = false
+
         init {
             mockkObject(PlayerEngines)
             every { PlayerEngines.factory(any()) } returns factory
@@ -195,7 +308,18 @@ class JdaPlayerRuntimeSelfVoiceTest {
             every { audioManager.setSendingHandler(any<AudioSendHandler>()) } returns Unit
             every { audioManager.setSendingHandler(null) } returns Unit
             every { audioManager.openAudioConnection(channel) } answers { connected = true }
-            every { audioManager.closeAudioConnection() } answers { connected = false }
+            every { audioManager.closeAudioConnection() } answers {
+                if (!holdAudioClose) connected = false
+            }
+        }
+
+        /**
+         * Models JDA 6.7.0 detaching the audio session on voice-socket close, unordered against the
+         * gateway event: callers dispatch the kick while still connected, then use this during the
+         * poll window so the next check observes the session gone.
+         */
+        fun dropAudioSessionDuringDefer() {
+            connected = false
         }
 
         fun close() {
@@ -213,5 +337,9 @@ class JdaPlayerRuntimeSelfVoiceTest {
     private companion object {
         private const val GUILD_ID = 42L
         private const val VOICE_CHANNEL_ID = 45L
+
+        /** Mirrors the runtime poll step inside its bounded recheck budget (~3 checks, ~300ms). */
+        private const val RECHECK_POLL_MILLIS = 100L
+        private const val RECHECK_BUDGET_MILLIS = 300L
     }
 }

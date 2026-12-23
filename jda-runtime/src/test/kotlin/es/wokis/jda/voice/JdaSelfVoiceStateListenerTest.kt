@@ -50,6 +50,15 @@ class JdaSelfVoiceStateListenerTest {
     }
 
     @Test
+    fun `Given the bot leaves a voice channel with no left channel When the event arrives Then forward the disconnect once`() {
+        listener.onGuildVoiceUpdate(
+            eventOf(memberId = SELF_USER_ID, joinedChannel = null, leftChannel = null),
+        )
+
+        verify(exactly = 1) { runtime.handleSelfVoiceDisconnected(guild) }
+    }
+
+    @Test
     fun `Given another member leaves a voice channel When the event arrives Then ignore it`() {
         listener.onGuildVoiceUpdate(eventOf(memberId = OTHER_USER_ID, joinedChannel = null))
 

@@ -2,6 +2,7 @@ package es.wokis.jda.player
 
 import es.wokis.commands.player.PlayerEventsPort
 import es.wokis.commands.player.PlayerPlaybackState
+import es.wokis.commands.player.PlayerVoiceConnectOutcome
 import es.wokis.commands.player.PlayerVoiceTarget
 import es.wokis.domain.model.ChannelId
 import es.wokis.player.engine.event.PlayerEvent
@@ -39,10 +40,12 @@ class JdaPlayerEventsPortTest {
     private val guild: Guild = mockk()
     private val events = MutableSharedFlow<PlayerEvent>(extraBufferCapacity = 8)
     private val presentation = MutableStateFlow(JdaPlayerPresentation())
+    private val reconnecting = MutableStateFlow(false)
     private val voiceChannel: VoiceChannel = mockk()
     private val adapter: JdaGuildPlayerVoiceAdapter = mockk {
         every { events } returns this@JdaPlayerEventsPortTest.events
         every { presentation } returns this@JdaPlayerEventsPortTest.presentation
+        every { reconnecting } returns this@JdaPlayerEventsPortTest.reconnecting
     }
     private val port: PlayerEventsPort = JdaPlayerEventsPort(guild, adapter)
 
@@ -132,22 +135,50 @@ class JdaPlayerEventsPortTest {
     @Test
     fun `Given a resolved target When connect runs Then resolve the channel by id and delegate once`() = runTest {
         every { guild.getVoiceChannelById(VOICE_CHANNEL_ID) } returns voiceChannel
-        coEvery { adapter.connect(voiceChannel) } returns true
+        coEvery { adapter.connectResult(voiceChannel) } returns JdaVoiceConnectResult.CONNECTED
 
         val connected = port.connect(target())
 
         assertTrue(connected)
         verify(exactly = 1) { guild.getVoiceChannelById(VOICE_CHANNEL_ID) }
-        coVerify(exactly = 1) { adapter.connect(voiceChannel) }
+        coVerify(exactly = 1) { adapter.connectResult(voiceChannel) }
+        coVerify(exactly = 0) { adapter.connect(any()) }
     }
 
     @Test
     fun `Given a refused session When connect runs Then report false without retrying`() = runTest {
         every { guild.getVoiceChannelById(VOICE_CHANNEL_ID) } returns voiceChannel
-        coEvery { adapter.connect(voiceChannel) } returns false
+        coEvery { adapter.connectResult(voiceChannel) } returns JdaVoiceConnectResult.FOREIGN_SESSION
 
         assertFalse(port.connect(target()))
-        coVerify(exactly = 1) { adapter.connect(voiceChannel) }
+        coVerify(exactly = 1) { adapter.connectResult(voiceChannel) }
+        coVerify(exactly = 0) { adapter.connect(any()) }
+    }
+
+    @Test
+    fun `Given each adapter connect result When connectOutcome runs Then map the reconnect reasons without retrying`() =
+        runTest {
+            every { guild.getVoiceChannelById(VOICE_CHANNEL_ID) } returns voiceChannel
+            val outcomes = listOf(
+                JdaVoiceConnectResult.CONNECTED to PlayerVoiceConnectOutcome.CONNECTED,
+                JdaVoiceConnectResult.RECONNECTING to PlayerVoiceConnectOutcome.RECONNECTING,
+                JdaVoiceConnectResult.FOREIGN_SESSION to PlayerVoiceConnectOutcome.REFUSED,
+                JdaVoiceConnectResult.CLOSING to PlayerVoiceConnectOutcome.CLOSING,
+            )
+
+            outcomes.forEach { (adapterResult, expectedOutcome) ->
+                coEvery { adapter.connectResult(voiceChannel) } returns adapterResult
+
+                assertEquals(expectedOutcome, port.connectOutcome(target()), adapterResult.name)
+            }
+
+            coVerify(exactly = outcomes.size) { adapter.connectResult(voiceChannel) }
+            coVerify(exactly = 0) { adapter.connect(any()) }
+        }
+
+    @Test
+    fun `Given the adapter reconnect state When the port is read Then expose the same state flow`() {
+        assertSame(reconnecting, port.reconnecting)
     }
 
     @Test
@@ -155,7 +186,7 @@ class JdaPlayerEventsPortTest {
         every { guild.getVoiceChannelById(VOICE_CHANNEL_ID) } returns null
 
         assertFailsWith<IllegalStateException> { port.connect(target()) }
-        coVerify(exactly = 0) { adapter.connect(any()) }
+        coVerify(exactly = 0) { adapter.connectResult(any()) }
     }
 
     @Test
@@ -164,7 +195,7 @@ class JdaPlayerEventsPortTest {
             port.connect(PlayerVoiceTarget(channelId = ChannelId(ULong.MAX_VALUE), channelName = "General"))
         }
         verify(exactly = 0) { guild.getVoiceChannelById(any<Long>()) }
-        coVerify(exactly = 0) { adapter.connect(any()) }
+        coVerify(exactly = 0) { adapter.connectResult(any()) }
     }
 
     private fun target(): PlayerVoiceTarget = PlayerVoiceTarget(
