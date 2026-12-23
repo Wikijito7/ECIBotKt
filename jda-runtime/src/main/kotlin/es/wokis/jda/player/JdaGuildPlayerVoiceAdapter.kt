@@ -42,6 +42,14 @@ private const val DISCONNECT_POLL_MILLIS = 50L
  */
 private const val SELF_LEAVE_GRACE_MILLIS = 2_000L
 
+/** Result of one connect request, distinguishing our own reconnect from a foreign session. */
+internal enum class JdaVoiceConnectResult {
+    CONNECTED,
+    RECONNECTING,
+    FOREIGN_SESSION,
+    CLOSING,
+}
+
 /**
  * Well above any realistic per-guild burst, so emitting a rapid TrackQueued/QueueChanged run never
  * suspends the engine's serial event loop; overflow suspends instead of dropping.
@@ -112,6 +120,50 @@ private class ReconnectAttempt {
      * attempt closed, so the background reap can release the token once that event is accounted for.
      */
     val selfLeaveObserved = CompletableDeferred<Unit>()
+}
+
+/** Outcome of a JDA close request and whether it establishes an expected self leave. */
+private data class JdaCloseOutcome(
+    val failure: Throwable?,
+    val expectsSelfLeave: Boolean,
+)
+
+private val LOG = LoggerFactory.getLogger(JdaGuildPlayerVoiceAdapter::class.java)
+
+/**
+ * Requests JDA to close a session it still reports, marking the resulting leave as ours when the
+ * close is intentional. A session JDA already dropped is skipped instead of closed twice.
+ *
+ * @return the close failure and whether the leave is expected, if any.
+ */
+private fun requestJdaClose(
+    guild: Guild,
+    guildId: Long?,
+    closedChannelId: Long?,
+    hasLiveSession: Boolean,
+    ownsSession: Boolean,
+    intentional: Boolean,
+): JdaCloseOutcome {
+    if (!hasLiveSession) {
+        LOG.info(
+            "Skipping the voice close; JDA reports no live session (guild={}, channel={})",
+            guildId,
+            closedChannelId,
+        )
+        return JdaCloseOutcome(failure = null, expectsSelfLeave = false)
+    }
+    LOG.info(
+        "Closing the player voice session (guild={}, channel={}, intentional={}, owned={})",
+        guildId,
+        closedChannelId,
+        intentional,
+        ownsSession,
+    )
+    val failure = runCatching { guild.audioManager.closeAudioConnection() }.exceptionOrNull()
+    return JdaCloseOutcome(
+        failure = failure,
+        expectsSelfLeave = failure == null && intentional,
+    )
 }
 
 /** Outcome of the serialized reconnect begin phase. */
@@ -186,21 +238,39 @@ internal class JdaGuildPlayerVoiceAdapter(
      * timed-out close or an unconfirmed disconnect so a retry is not mistaken for a foreign session,
      * and is dropped once JDA reports the session gone.
      */
+    @Volatile
     private var ownsSession = false
 
     /**
      * Set once a voice operation (connect, reconnect, disconnect or stop) targets this adapter.
      * Until then JDA cannot hold a session for it, so a bare shutdown must not query the connection.
      */
+    @Volatile
     private var voiceSessionRequested = false
 
     /** JDA can only report a session after such an operation, so a never-used adapter never queries it. */
     private val hasLiveAudioSession: Boolean
         get() = voiceSessionRequested && guild.audioManager.isConnectedOrConnecting()
 
+    /**
+     * True when this adapter owns a session JDA still reports connected or connecting. The checks
+     * short-circuit, so a never-used or unowned adapter never queries JDA.
+     */
+    val hasLiveOwnedSession: Boolean
+        get() = ownsSession && hasLiveAudioSession
+
+    /** Bumped whenever a fresh pipeline is installed; identifies the session a voice leave belongs to. */
+    val currentSessionGeneration: Long
+        get() = sessionGeneration
+
     /** Non-null while a reconnect is between its begin and finish phases. */
     @Volatile
     private var pendingReconnect: ReconnectAttempt? = null
+
+    private val reconnectingState = MutableStateFlow(false)
+
+    /** Emits true while a reconnect is in flight, so idle-leave timers can be cancelled. */
+    val reconnecting: StateFlow<Boolean> = reconnectingState.asStateFlow()
 
     /**
      * True while an explicit reconnect is closing the old session, reopening the new one, or still
@@ -236,8 +306,12 @@ internal class JdaGuildPlayerVoiceAdapter(
     }
 
     /** @return `false` when another voice path owns the session or the adapter is closing. */
-    suspend fun connect(channel: VoiceChannel): Boolean {
-        if (closeRequested.get()) return false
+    suspend fun connect(channel: VoiceChannel): Boolean =
+        connectResult(channel) == JdaVoiceConnectResult.CONNECTED
+
+    /** Distinguishes a refusal caused by our own reconnect in flight from a foreign session. */
+    suspend fun connectResult(channel: VoiceChannel): JdaVoiceConnectResult {
+        if (closeRequested.get()) return JdaVoiceConnectResult.CLOSING
         return withContext(serial) { connectLocked(channel) }
     }
 
@@ -272,6 +346,7 @@ internal class JdaGuildPlayerVoiceAdapter(
         if (closeRequested.get()) return
         withContext(serial) {
             if (closeRequested.get()) return@withContext
+            if (pendingReconnect != null) return@withContext
             if (!VoiceSessionGuards.stayedIdle(engine.snapshot())) return@withContext
             voiceSessionRequested = true
             clearPendingReconnect()
@@ -313,6 +388,7 @@ internal class JdaGuildPlayerVoiceAdapter(
     private suspend fun disconnectAfterStopped() {
         val generation = sessionGeneration
         withContext(serial) {
+            if (pendingReconnect != null) return@withContext
             val applies = VoiceSessionGuards.stoppedDisconnectApplies(
                 requestedGeneration = generation,
                 currentGeneration = sessionGeneration,
@@ -348,33 +424,41 @@ internal class JdaGuildPlayerVoiceAdapter(
     private fun clearPendingReconnect() {
         val attempt = pendingReconnect ?: return
         pendingReconnect = null
+        reconnectingState.value = false
         attempt.selfLeaveObserved.complete(Unit)
     }
 
-    private fun connectLocked(channel: VoiceChannel): Boolean {
-        if (closeRequested.get()) return false
+    private fun connectLocked(channel: VoiceChannel): JdaVoiceConnectResult {
+        if (closeRequested.get()) return JdaVoiceConnectResult.CLOSING
         voiceSessionRequested = true
         val refusal = when {
-            pendingReconnect != null ->
-                "Refusing to connect while a voice reconnect is still closing the old session"
+            pendingReconnect != null -> {
+                LOG.warn(
+                    "Refusing to connect while a voice reconnect is still closing the old session, " +
+                        "guild={}, channel={}, owned={}, connected={}",
+                    guildId,
+                    channel.idLong,
+                    ownsSession,
+                    guild.audioManager.isConnectedOrConnecting(),
+                )
+                JdaVoiceConnectResult.RECONNECTING
+            }
 
-            VoiceSessionGuards.isForeignSession(ownsSession, guild.audioManager.isConnectedOrConnecting()) ->
-                "Refusing to take over a voice session owned by another voice path; " +
-                    "disconnect it before using the real player"
+            VoiceSessionGuards.isForeignSession(ownsSession, guild.audioManager.isConnectedOrConnecting()) -> {
+                LOG.warn(
+                    "Refusing to take over a voice session owned by another voice path; " +
+                        "disconnect it before using the real player, guild={}, channel={}, owned={}, connected={}",
+                    guildId,
+                    channel.idLong,
+                    ownsSession,
+                    guild.audioManager.isConnectedOrConnecting(),
+                )
+                JdaVoiceConnectResult.FOREIGN_SESSION
+            }
 
             else -> null
         }
-        if (refusal != null) {
-            LOG.warn(
-                "{}, guild={}, channel={}, owned={}, connected={}",
-                refusal,
-                guildId,
-                channel.idLong,
-                ownsSession,
-                guild.audioManager.isConnectedOrConnecting(),
-            )
-            return false
-        }
+        if (refusal != null) return refusal
 
         val sameChannelSession =
             channelId == channel.idLong && ownsSession && guild.audioManager.isConnectedOrConnecting()
@@ -396,7 +480,7 @@ internal class JdaGuildPlayerVoiceAdapter(
             if (closeRequested.get()) {
                 disconnectLocked()
             }
-            true
+            JdaVoiceConnectResult.CONNECTED
         } catch (error: Throwable) {
             disconnectLocked()
             throw error
@@ -408,6 +492,7 @@ internal class JdaGuildPlayerVoiceAdapter(
         if (refusal != null) return ReconnectBegin.Refused(refusal)
         val attempt = ReconnectAttempt()
         pendingReconnect = attempt
+        reconnectingState.value = true
         voiceSessionRequested = true
         return try {
             // The close is ours, so the gateway self leave it produces must not stop the engine.
@@ -470,12 +555,16 @@ internal class JdaGuildPlayerVoiceAdapter(
             // confirmation only observes JDA's audio state; its gateway self leave can arrive after
             // that, so the token is kept alive off this caller for a bounded grace period.
             scope.launch {
-                withTimeoutOrNull(SELF_LEAVE_GRACE_MILLIS) { attempt.selfLeaveObserved.await() }
+                withTimeoutOrNull(SELF_LEAVE_GRACE_MILLIS) {
+                    attempt.selfLeaveObserved.await()
+                }
                 withContext(NonCancellable + serial) {
                     if (pendingReconnect === attempt) {
-                        pendingReconnect = null
-                        // The grace expired without consuming the self leave. Clear the expectation
-                        // so it cannot swallow a later genuine external leave (the opposite zombie).
+                        clearPendingReconnect()
+                        // Release any expectation still pending so it cannot swallow a later genuine
+                        // external leave: a gateway leave is set aside only when the owned session is
+                        // still live at the runtime's deferred recheck, never merely because it is
+                        // live at dispatch.
                         expectedSelfLeave.set(false)
                     }
                 }
@@ -599,43 +688,23 @@ internal class JdaGuildPlayerVoiceAdapter(
         stream = null
         channelId = null
 
-        val failures = listOfNotNull(
-            runCatching { handlerToClose?.close() }.exceptionOrNull(),
-            guild.clearSendingHandlerSlot(handlerToClose != null || streamToClose != null),
-            requestJdaClose(intentional, closedChannelId),
-            runCatching { streamToClose?.close() }.exceptionOrNull(),
+        val handlerFailure = runCatching { handlerToClose?.close() }.exceptionOrNull()
+        val slotFailure = guild.clearSendingHandlerSlot(handlerToClose != null || streamToClose != null)
+        val close = requestJdaClose(
+            guild = guild,
+            guildId = guildId,
+            closedChannelId = closedChannelId,
+            hasLiveSession = hasLiveAudioSession,
+            ownsSession = ownsSession,
+            intentional = intentional,
         )
+        if (close.expectsSelfLeave) expectedSelfLeave.set(true)
+        val streamFailure = runCatching { streamToClose?.close() }.exceptionOrNull()
+
+        val failures = listOfNotNull(handlerFailure, slotFailure, close.failure, streamFailure)
         val primary = failures.firstOrNull() ?: return
         failures.drop(1).forEach(primary::addSuppressed)
         throw primary
-    }
-
-    /**
-     * Requests JDA to close a session it still reports, marking the resulting leave as ours when the
-     * close is intentional. A session JDA already dropped is skipped instead of closed twice.
-     *
-     * @return the close failure, if any.
-     */
-    private fun requestJdaClose(intentional: Boolean, closedChannelId: Long?): Throwable? {
-        if (!hasLiveAudioSession) {
-            LOG.info(
-                "Skipping the voice close; JDA reports no live session (guild={}, channel={})",
-                guildId,
-                closedChannelId,
-            )
-            return null
-        }
-        LOG.info(
-            "Closing the player voice session (guild={}, channel={}, intentional={}, owned={})",
-            guildId,
-            closedChannelId,
-            intentional,
-            ownsSession,
-        )
-        val failure = runCatching { guild.audioManager.closeAudioConnection() }.exceptionOrNull()
-        // Only a caller-requested close is an expected self leave; a channel switch is not.
-        if (failure == null && intentional) expectedSelfLeave.set(true)
-        return failure
     }
 
     /** Fast signal; use [shutdown] to await JDA cleanup. */
@@ -644,9 +713,5 @@ internal class JdaGuildPlayerVoiceAdapter(
         eventJob?.cancel()
         eventJob = null
         fanOutClosed.complete(Unit)
-    }
-
-    private companion object {
-        private val LOG = LoggerFactory.getLogger(JdaGuildPlayerVoiceAdapter::class.java)
     }
 }

@@ -116,6 +116,19 @@ class PlayerMessageCoordinator(
             }
         }
         coordinatorScope.launch {
+            var wasReconnecting = eventsPort.reconnecting.value
+            eventsPort.reconnecting.collect { reconnecting ->
+                if (reconnecting) {
+                    cancelLeaveTimer()
+                    wasReconnecting = true
+                } else if (wasReconnecting) {
+                    wasReconnecting = false
+                    val snapshot = engine.snapshot()
+                    if (!snapshot.hasActiveTrack && snapshot.queue.isEmpty()) scheduleLeave()
+                }
+            }
+        }
+        coordinatorScope.launch {
             // Renders the live snapshot once per coalesced signal; separate from the chat loop so a
             // rate-limited embed edit can never stall the per-event announcements. The collector is
             // the only writer of the tracked message, so a stray CancellationException must not
@@ -375,10 +388,12 @@ class PlayerMessageCoordinator(
     }
 
     private fun scheduleLeave() {
+        if (eventsPort.reconnecting.value) return
         val job = coordinatorScope.launch(start = CoroutineStart.LAZY) {
             delay(LEAVE_DELAY_MILLIS)
             val snapshot = engine.snapshot()
             if (snapshot.hasActiveTrack || snapshot.queue.isNotEmpty()) return@launch
+            if (eventsPort.reconnecting.value) return@launch
             try {
                 onLeave()
             } catch (cancellation: CancellationException) {
@@ -413,9 +428,15 @@ class PlayerMessageCoordinator(
 
     private suspend fun connect(target: PlayerVoiceTarget) {
         try {
-            if (!eventsPort.connect(target)) {
-                RefusedSessionRollback.rollback(engine)
-                announce(text(PlayerMessageKeys.PLAYER_VOICE_SESSION_REFUSED))
+            when (eventsPort.connectOutcome(target)) {
+                PlayerVoiceConnectOutcome.CONNECTED -> Unit
+                PlayerVoiceConnectOutcome.RECONNECTING ->
+                    announce(text(PlayerMessageKeys.PLAYER_VOICE_SESSION_RECONNECTING))
+                PlayerVoiceConnectOutcome.REFUSED -> {
+                    RefusedSessionRollback.rollback(engine)
+                    announce(text(PlayerMessageKeys.PLAYER_VOICE_SESSION_REFUSED))
+                }
+                PlayerVoiceConnectOutcome.CLOSING -> Unit
             }
         } catch (cancellation: CancellationException) {
             throw cancellation

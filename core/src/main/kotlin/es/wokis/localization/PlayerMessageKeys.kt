@@ -104,6 +104,7 @@ object PlayerMessageKeys {
     const val PLAYER_LOAD_REJECTED = "player_load_rejected"
     const val PLAYER_PLAYBACK_FAILED = "player_playback_failed"
     const val PLAYER_VOICE_SESSION_REFUSED = "player_voice_session_refused"
+    const val PLAYER_VOICE_SESSION_RECONNECTING = "player_voice_session_reconnecting"
     const val PLAYER_VOICE_CONNECTION_FAILED = "player_voice_connection_failed"
     const val PLAYER_PAUSED = "player_paused"
     const val PLAYER_RESUMED = "player_resumed"

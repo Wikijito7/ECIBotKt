@@ -2,6 +2,7 @@ package es.wokis.jda.player
 
 import es.wokis.commands.player.PlayerEventsPort
 import es.wokis.commands.player.PlayerPlaybackState
+import es.wokis.commands.player.PlayerVoiceConnectOutcome
 import es.wokis.commands.player.PlayerVoiceTarget
 import es.wokis.player.engine.event.PlayerEvent
 import kotlinx.coroutines.flow.Flow
@@ -24,13 +25,23 @@ internal class JdaPlayerEventsPort(
 
     override val playbackState: StateFlow<PlayerPlaybackState> = MappedPlaybackState(adapter.presentation)
 
+    override val reconnecting: StateFlow<Boolean> = adapter.reconnecting
+
+    override suspend fun connect(target: PlayerVoiceTarget): Boolean =
+        connectOutcome(target) == PlayerVoiceConnectOutcome.CONNECTED
+
     /** @throws IllegalStateException when the target channel is no longer available, like a failed connect. */
-    override suspend fun connect(target: PlayerVoiceTarget): Boolean {
+    override suspend fun connectOutcome(target: PlayerVoiceTarget): PlayerVoiceConnectOutcome {
         val channel = target.channelId.value
             .takeIf { it <= Long.MAX_VALUE.toULong() }
             ?.let { guild.getVoiceChannelById(it.toLong()) }
             ?: error("The player voice channel is not available to the bot")
-        return adapter.connect(channel)
+        return when (adapter.connectResult(channel)) {
+            JdaVoiceConnectResult.CONNECTED -> PlayerVoiceConnectOutcome.CONNECTED
+            JdaVoiceConnectResult.RECONNECTING -> PlayerVoiceConnectOutcome.RECONNECTING
+            JdaVoiceConnectResult.FOREIGN_SESSION -> PlayerVoiceConnectOutcome.REFUSED
+            JdaVoiceConnectResult.CLOSING -> PlayerVoiceConnectOutcome.CLOSING
+        }
     }
 }
 
